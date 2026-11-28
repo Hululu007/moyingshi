@@ -1284,6 +1284,7 @@ public class ExoPlayerEngine implements PlayerEngine {
         MediaItem item = ExoUtil.getMediaItem(spec.copyWithFormat(activeFormat), decode);
         item = com.github.aiyingshi.osc.tv.player.exo.ExoDiagnosticCollector.prepare(player, item, spec.getPlaybackTraceId());
         subtitleSession.reset();
+        item = com.github.aiyingshi.osc.tv.player.exo.NextEpisodePreload.enableStartupCache(item, position);
         player.setMediaItem(item, position);
         preCache.start(player, item, spec.getPlaybackTraceId(), spec.getPlaybackRoute());
         player.prepare();

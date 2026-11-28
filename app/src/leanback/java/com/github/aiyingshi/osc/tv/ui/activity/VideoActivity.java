@@ -83,6 +83,7 @@ import com.github.aiyingshi.osc.tv.event.RefreshEvent;
 import com.github.aiyingshi.osc.tv.impl.CustomTarget;
 import com.github.aiyingshi.osc.tv.model.SiteViewModel;
 import com.github.aiyingshi.osc.tv.model.SearchProgress;
+import com.github.aiyingshi.osc.tv.player.exo.NextEpisodePreload;
 import com.github.aiyingshi.osc.tv.playback.PlaybackEventCollector;
 import com.github.aiyingshi.osc.tv.playback.HistoryResumePayload;
 import com.github.aiyingshi.osc.tv.playback.SubtitleRestoreCoordinator;
@@ -3031,7 +3032,30 @@ private boolean runtimeSourceOnly;
         if (item != null) mTmdbUIAdapter.prefetch(item);
     }
 
+    private final NextEpisodePreload mNextEpisodePreload = new NextEpisodePreload();
+    private boolean mNextEpisodePreloadForeground;
+
+    private void updateNextEpisodePreload() {
+        if (!mNextEpisodePreloadForeground || isInPictureInPictureMode()
+                || !com.github.aiyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()
+                || !isOwner() || isFinishing() || isDestroyed() || mHistory == null || service() == null
+                || player() == null || !player().isExo() || player().isRepeatOne() || isAudioOnly() || isMusicLike()
+                || mHistory.getOpening() > 0 || hasDiscNavigationTimeline()) {
+            mNextEpisodePreload.reset();
+            return;
+        }
+        Flag flag = getFlag();
+        Episode current = getEpisode();
+        Episode next = flag == null ? null : getAdjacentEpisode(mHistory.isRevPlay() ? -1 : 1);
+        NextEpisodePreload.Target target = flag == null || current == null || next == null || next.isSelected()
+                || next.getUrl().isEmpty() ? null
+                : new NextEpisodePreload.Target(getHistoryKey(), getKey(), flag.getFlag(), current.getUrl(),
+                        getEpisodePlayFlag(flag, next), next.getUrl());
+        mNextEpisodePreload.tick(player().getPlayer(), target, android.os.SystemClock.elapsedRealtime());
+    }
+
     private void invalidateVodRequests() {
+        mNextEpisodePreload.reset();
         mPendingDetail = null;
         mPendingPlayer = null;
         if (mViewModel != null) {
@@ -3639,6 +3663,9 @@ private boolean runtimeSourceOnly;
         List<Danmaku> siteDanmakus = result.getDanmaku();
         PlayerManager danmakuManager = player();
         String beforeTrace = danmakuManager.getPlaybackTraceId();
+        if (mHistory.getPosition() > 0 || mHistory.getOpening() > 0 || isUseParse()) {
+            NextEpisodePreload.discardReady();
+        }
         mInitialPlaybackPosition = resolveInitialPlaybackPosition();
         SpiderDebug.log("video-flow", "startPlayer dispatch initialPosition=%d music=%s ijk=%s", mInitialPlaybackPosition, isMusicLike(), service() != null && player().isIjk());
         long start = System.currentTimeMillis();
@@ -7222,6 +7249,7 @@ private boolean runtimeSourceOnly;
 
     @Override
     public void onTimeChanged(long time) {
+        updateNextEpisodePreload();
         android.util.Log.d("VideoActivity", "onTimeChanged: isOwner=" + isOwner() + " mHistory=" + (mHistory != null));
         if (!isOwner() || mHistory == null) return;
         long position, duration;
@@ -9694,6 +9722,7 @@ private boolean runtimeSourceOnly;
 
     @Override
     protected void onStart() {
+        mNextEpisodePreloadForeground = true;
         super.onStart();
         republishPluginEpisodeContext();
         mClock.stop().start();
@@ -9704,6 +9733,8 @@ private boolean runtimeSourceOnly;
 
     @Override
     protected void onStop() {
+        mNextEpisodePreloadForeground = false;
+        mNextEpisodePreload.reset();
         cancelTvTouch();
         cancelKeySeek();
         super.onStop();
@@ -9763,6 +9794,7 @@ private boolean runtimeSourceOnly;
 
     @Override
     protected void onDestroy() {
+        mNextEpisodePreload.reset();
         mDanmakuRetired = true;
         invalidateAutoDanmaku();
         cancelKeySeek();

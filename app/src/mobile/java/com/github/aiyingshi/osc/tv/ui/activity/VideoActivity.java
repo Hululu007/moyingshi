@@ -103,6 +103,7 @@ import com.github.aiyingshi.osc.tv.following.FollowingSettings;
 import com.github.aiyingshi.osc.tv.following.FollowingSource;
 import com.github.aiyingshi.osc.tv.impl.CustomTarget;
 import com.github.aiyingshi.osc.tv.model.SiteViewModel;
+import com.github.aiyingshi.osc.tv.player.exo.NextEpisodePreload;
 import com.github.aiyingshi.osc.tv.playback.PlaybackEventCollector;
 import com.github.aiyingshi.osc.tv.playback.HistoryResumePayload;
 import com.github.aiyingshi.osc.tv.playback.PlaybackOrientation;
@@ -2667,7 +2668,30 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (item != null) mTmdbUIAdapter.prefetch(item);
     }
 
+    private final NextEpisodePreload mNextEpisodePreload = new NextEpisodePreload();
+    private boolean mNextEpisodePreloadForeground;
+
+    private void updateNextEpisodePreload() {
+        if (!mNextEpisodePreloadForeground || isInPictureInPictureMode()
+                || !com.github.aiyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()
+                || !isOwner() || isFinishing() || isDestroyed() || mHistory == null || service() == null
+                || player() == null || !player().isExo() || player().isRepeatOne() || isAudioOnly() || isMusicLike()
+                || mHistory.getOpening() > 0 || hasDiscNavigationTimeline()) {
+            mNextEpisodePreload.reset();
+            return;
+        }
+        Flag flag = getFlag();
+        Episode current = getEpisode();
+        Episode next = getAdjacentEpisode(1);
+        NextEpisodePreload.Target target = flag == null || current == null || next == null || next.isSelected()
+                || next.getUrl().isEmpty() ? null
+                : new NextEpisodePreload.Target(getHistoryKey(), getKey(), flag.getFlag(), current.getUrl(),
+                        getEpisodePlayFlag(flag, next), next.getUrl());
+        mNextEpisodePreload.tick(player().getPlayer(), target, android.os.SystemClock.elapsedRealtime());
+    }
+
     private void invalidateVodRequests() {
+        mNextEpisodePreload.reset();
         mPendingDetailVod = null;
         mPendingPlayerResult = null;
         if (mViewModel != null) {
@@ -3510,6 +3534,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (SubtitleRestoreCoordinator.restore(mHistory, player(), result)) syncHistory();
         PlayerManager danmakuManager = player();
         String beforeTrace = danmakuManager.getPlaybackTraceId();
+        if (mHistory.getPosition() > 0 || mHistory.getOpening() > 0 || isUseParse()) {
+            NextEpisodePreload.discardReady();
+        }
         startPlayer(getPlaybackKey(), result, isUseParse(), getSite().getTimeout(), buildMetadata(), mInitialPlaybackPosition);
         subtitlePlaybackSession.onPlaybackStarted(this, result);
         searchAutoDanmaku(result, danmakuManager, beforeTrace);
@@ -8480,6 +8507,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     public void onTimeChanged(long time) {
+        updateNextEpisodePreload();
         android.util.Log.d("VideoActivity", "onTimeChanged: isOwner=" + isOwner() + " mHistory=" + (mHistory != null));
         // 控制栏可见时每秒刷新一次电量与时间（与沉浸融合模式刷新内联时间的节奏一致）。
         if (isVisible(mBinding.control.getRoot())) updateBatteryInfo();
@@ -10399,6 +10427,7 @@ private void checkOrientation() {
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, @NonNull Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        if (isInPictureInPictureMode) mNextEpisodePreload.reset();
         inPip = isInPictureInPictureMode;
         // 判据已随形参翻转：本页只依赖 fullscreen 与 inPip，这里一次重算就够。
         notifyPluginFullscreen();
@@ -10490,6 +10519,7 @@ private void checkOrientation() {
 
     @Override
     protected void onStart() {
+        mNextEpisodePreloadForeground = true;
         super.onStart();
         android.util.Log.d("VideoActivity", "onStart: calling mClock.stop().start()");
         mClock.stop().start();
@@ -10504,6 +10534,8 @@ private void checkOrientation() {
 
     @Override
     protected void onStop() {
+        mNextEpisodePreloadForeground = false;
+        mNextEpisodePreload.reset();
         super.onStop();
         mPlayerUi.onStop();
         if (mKaraoke != null) mKaraoke.clear();
@@ -10553,6 +10585,7 @@ private void checkOrientation() {
 
     @Override
     protected void onDestroy() {
+        mNextEpisodePreload.reset();
         mDanmakuRetired = true;
         invalidateAutoDanmaku();
         if (mCustomButtonPlayer != null) {

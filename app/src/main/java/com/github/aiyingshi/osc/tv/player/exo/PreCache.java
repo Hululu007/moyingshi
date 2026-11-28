@@ -536,6 +536,7 @@ public class PreCache implements Player.Listener {
             clearSeek();
             return true;
         }
+        if (NextEpisodePreload.yieldToCurrentEpisode()) return true;
         long bitrate = getSelectedBitrate();
         long estimatedBytes = ExoPlaybackDiagnostics.estimateBytes(bitrate, lengthMs);
         ObservedMediaBitrateEstimator.Estimate media = PlaybackAnalyticsListener.getMediaBitrateEstimate();
