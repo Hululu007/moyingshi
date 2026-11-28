@@ -13071,7 +13071,7 @@ private long resolveInitialPlaybackPosition() {
     }
 
 private boolean hasNextEpisode() {
-        Episode item = mHistory.isRevPlay() ? mEpisodeAdapter.getPrev() : mEpisodeAdapter.getNext();
+        Episode item = mHistory.isRevPlay() ? getAdjacentEpisode(-1) : getAdjacentEpisode(1);
         return !item.isSelected();
     }
 
