@@ -1694,6 +1694,7 @@ private boolean runtimeSourceOnly;
         String key = Objects.toString(intent.getStringExtra("key"), "");
         String id = Objects.toString(intent.getStringExtra("id"), "");
         if (TextUtils.isEmpty(id) || (id.equals(oldId) && key.equals(oldKey))) return;
+        invalidateVodRequests();
         saveHistory();
         getIntent().removeExtra(EXTRA_TMDB_PLAY_FLAG);
         getIntent().removeExtra(EXTRA_TMDB_PLAY_FLAG_KEY);
@@ -3030,9 +3031,18 @@ private boolean runtimeSourceOnly;
         if (item != null) mTmdbUIAdapter.prefetch(item);
     }
 
-    private void getDetail(Vod item) {
-        invalidateAutoDanmaku();
+    private void invalidateVodRequests() {
+        mPendingDetail = null;
         mPendingPlayer = null;
+        if (mViewModel != null) {
+            mViewModel.cancelDetailContent();
+            mViewModel.cancelPlayerContent();
+        }
+    }
+
+    private void getDetail(Vod item) {
+        invalidateVodRequests();
+        invalidateAutoDanmaku();
         cancelKeySeek();
         revealManualSearch = false;
         if (!isAutoMode()) mViewModel.stopSearch();
