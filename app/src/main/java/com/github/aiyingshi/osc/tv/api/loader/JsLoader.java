@@ -2,7 +2,6 @@ package com.github.aiyingshi.osc.tv.api.loader;
 
 import com.github.aiyingshi.osc.tv.App;
 import com.github.aiyingshi.osc.tv.quickjs.crawler.Loader;
-import com.github.aiyingshi.osc.tv.quickjs.utils.Module;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
 
@@ -23,7 +22,7 @@ public class JsLoader {
     public void clear() {
         try {
             SpiderCleanup.destroy("js-loader", spiders);
-            Module.get().clear();
+            loader.clearModules();
         } finally {
             spiders.clear();
             recent = null;
