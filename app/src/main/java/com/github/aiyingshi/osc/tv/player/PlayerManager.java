@@ -161,6 +161,7 @@ public class PlayerManager implements ParseCallback {
 
     public static final String RELOAD_LUT_WARMUP = "__webhtv_lut_warmup_reload__";
     public static final String RELOAD_PREPARED_REFUSED = "reload-prepared-refused";
+    public static final String RELOAD_VOD_QUEUE_REFUSED = "reload-vod-queue-refused";
     static final int FALLBACK_NONE = 0;
     static final int FALLBACK_DECODE = 1;
     static final int FALLBACK_PLAYER = 2;
@@ -566,6 +567,28 @@ public class PlayerManager implements ParseCallback {
 
     public MediaItem getCurrentMediaItem() {
         return player.getCurrentMediaItem();
+    }
+
+    public PlaySpec appendPreparedVod(Result result, String mediaId, MediaMetadata metadata) {
+        if (spec == null || engine == null || result == null || mediaId == null) return null;
+        PlaySpec next = PlaySpec.from(result, spec.getKey(), metadata);
+        next.setHeaders(new java.util.HashMap<>(next.getHeaders()));
+        next.checkUa();
+        next.setPlaybackTraceId(playbackTrace.current());
+        return engine.appendVodPlaylistItem(next, mediaId) ? next : null;
+    }
+
+    public boolean commitPreparedVod(PlaySpec next, String mediaId) {
+        if (engine == null || next == null || !engine.commitVodPlaylistItem(next, mediaId)) return false;
+        spec = next;
+        bindPlaybackTrace();
+        initTrack = false;
+        applySubtitleStyle();
+        return true;
+    }
+
+    public void cancelPreparedVod(Player expected) {
+        if (engine != null && expected != null && engine.getPlayer() == expected) engine.cancelVodPlaylistItem();
     }
 
     public boolean isCurrentVodResult(Result result) {
@@ -9255,7 +9278,14 @@ public void resetTrack(int type) {
             if (retryMpvSurfaceDirectFailure(e)) return;
             if (retryMpvVulkanBackendFailure(e)) return;
             if (retryMpvAutoVulkanFailure(e)) return;
-            if (spec != null && com.github.aiyingshi.osc.tv.api.SiteApi.claimPreparedTransportRefusal(spec.getParseResult(), e)) {
+            if (engine.claimVodQueueRefusal(e)) {
+                callback.onReload(RELOAD_VOD_QUEUE_REFUSED);
+                return;
+            }
+            MediaItem currentVod = player == null ? null : player.getCurrentMediaItem();
+            if (spec != null && currentVod != null
+                    && com.github.aiyingshi.osc.tv.api.SiteApi.isPreparedTransportRefusalFor(e, currentVod.mediaId)
+                    && com.github.aiyingshi.osc.tv.api.SiteApi.claimPreparedTransportRefusal(spec.getParseResult(), e)) {
                 callback.onReload(RELOAD_PREPARED_REFUSED);
                 return;
             }

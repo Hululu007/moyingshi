@@ -5162,3 +5162,9 @@ C3 的触发来源主要是 media `990abc2368fd74779f525ee345734470659f3d53`（`
 - 独立两轴run1发现2项必修；同执行者run2补原service/manager实例校验、无Call同trace恢复与取消状态；8条业务反例先红后绿。最终双端生产Java及mobile unit Java成功，同19过滤实际18类186项测试0失败/错误/跳过，两轴run2最终增量新增必修0。最终source tree `0faa7a140468d0b0e3bb0994cd25cd1400a64719`；mobile SHA256 `824072dd842ed55d3b4635321a3226fbc05cde2bf3ed6847b129c31c172bdd96` 与实际XML一致。
 - 风险处置：旧SpiderCleanup diagnostic自身异常经用户明确不扩范围；SDK28 ImageDecoder资源布局通道0×0为测试环境未解边界，SDK27仍真实Activity/PlayerView，未改生产PNG/依赖/native。未做真机Exo/MPV、真实Python/QuickJS生命周期、SDK28图像、完整mobile UI或APK安装，不以单测冒称设备验收。
 - 下一步：本地C123原子双父合并提交和recovery/C123标签交付，由Task-Guard记录定位；不push、不发布。回滚对本次合并提交使用git revert -m 1，禁止reset --hard。
+
+- 生产补丁 `third_party/patches/mpv-discnav.patch` 已替换为相对 `p9-local` 的最终 HDMV 适配版本；未引入 BD-J JVM/ARGB overlay。
+- App 与脚本接线已完成，Java 编译、脚本语法、Task Guard check 和完整 MPV patch apply-chain 已通过。
+- native 构建阻塞于当前环境缺少 `libplacebo`、Android NDK/clang；双 ABI ELF/资产和设备验收保持未执行。
+- 详见 [P9-MPV-BLURAY-MENU.md](P9-MPV-BLURAY-MENU.md) 的 Checkpoint 2；唯一下一步为具备依赖后做一次 native 构建/资产校验。
+- E-SP8：[短剧 Exo 队列无重启过渡](E-SP8-exo-short-drama-queue.md)，基于 bdec36b38fc05f9ae4c6189979790eab4a4d2ce3 的独立 App 接入；保守复用参考下游 2b22c5240d52a8c2054299326f44fee6743ab26f / 2bc1244a09ca5d0bd9992a4c5e617346827fe8a9，不升级依赖，验收未完成。

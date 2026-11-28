@@ -3033,29 +3033,104 @@ private boolean runtimeSourceOnly;
     }
 
     private final NextEpisodePreload mNextEpisodePreload = new NextEpisodePreload();
+    private final com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue mVodEpisodeQueue =
+            new com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue(this::canCommitVodEpisodeQueue,
+                    this::saveVodQueuePredecessor, this::applyVodEpisodeQueue, this::fallbackVodEpisodeQueue);
     private boolean mNextEpisodePreloadForeground;
 
-    private void updateNextEpisodePreload() {
+    private NextEpisodePreload.Target nextEpisodePreloadTarget() {
         if (!mNextEpisodePreloadForeground || isInPictureInPictureMode()
                 || !com.github.aiyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()
                 || !isOwner() || isFinishing() || isDestroyed() || mHistory == null || service() == null
                 || player() == null || !player().isExo() || player().isRepeatOne() || isAudioOnly() || isMusicLike()
                 || mHistory.getOpening() > 0 || hasDiscNavigationTimeline()) {
-            mNextEpisodePreload.reset();
-            return;
+            return null;
         }
+        return logicalVodQueueTarget();
+    }
+
+    private NextEpisodePreload.Target logicalVodQueueTarget() {
         Flag flag = getFlag();
         Episode current = getEpisode();
         Episode next = flag == null ? null : getAdjacentEpisode(mHistory.isRevPlay() ? -1 : 1);
-        NextEpisodePreload.Target target = flag == null || current == null || next == null || next.isSelected()
+        return flag == null || current == null || next == null || next.isSelected()
                 || next.getUrl().isEmpty() ? null
                 : new NextEpisodePreload.Target(getHistoryKey(), getKey(), flag.getFlag(), current.getUrl(),
                         getEpisodePlayFlag(flag, next), next.getUrl());
-        mNextEpisodePreload.tick(player().getPlayer(), target, android.os.SystemClock.elapsedRealtime());
+    }
+
+    private void updateNextEpisodePreload() {
+        var target = nextEpisodePreloadTarget();
+        if (target == null) {
+            resetNextEpisodePreload();
+            return;
+        }
+        var owner = player();
+        var nativePlayer = owner.getPlayer();
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (mVodEpisodeQueue.isRefused(target)) { resetNextEpisodePreload(); return; }
+        mNextEpisodePreload.tick(nativePlayer, target, now, mHistory.getEnding() <= 0 && PlayerSetting.isAutoPlay());
+        var draft = canCommitVodEpisodeQueue(target) ? mNextEpisodePreload.peekPlaylistResult(nativePlayer, target, now) : null;
+        mVodEpisodeQueue.offer(owner, mHistory.getEnding() > 0 ? null : target, draft,
+                draft == null ? null : buildMetadata().buildUpon().setSubtitle(getAdjacentEpisode(true).getName()).build());
+    }
+
+    private boolean canCommitVodEpisodeQueue(NextEpisodePreload.Target target) {
+        return target.equals(nextEpisodePreloadTarget()) && mHistory.getEnding() <= 0;
+    }
+
+    private void resetNextEpisodePreload() {
+        mVodEpisodeQueue.cancel();
+        mNextEpisodePreload.reset();
+    }
+
+    private void fallbackVodEpisodeQueue(com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue.Cutover cutover, boolean moved) {
+        if (isFinishing() || isDestroyed() || !isOwner() || player() == null || mViewModel == null
+                || !cutover.target().equals(logicalVodQueueTarget())) return;
+        resetNextEpisodePreload();
+        if (!moved) { onRefresh(); return; }
+        saveVodQueuePredecessor(cutover);
+        Episode next = getAdjacentEpisode(true);
+        Flag flag = getFlag();
+        if (next == null || flag == null) return;
+        mFlagAdapter.toggle(next);
+        setEpisodeAdapter(flag.getEpisodes());
+        updateHistory(next, false);
+        onRefresh(false);
+    }
+
+    private void saveVodQueuePredecessor(com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue.Cutover cutover) {
+        if (mHistory == null || service() == null || !isOwner()) return;
+        if (cutover.predecessorPosition() >= 0) mHistory.setPosition(cutover.predecessorPosition());
+        if (cutover.predecessorDuration() > 0) mHistory.setDuration(cutover.predecessorDuration());
+        PlaybackEventCollector.get().updateHistory(mHistory);
+        PlaybackEventCollector.get().onStop(null);
+        if (!Setting.isIncognito()) {
+            mHistory.setCreateTime(System.currentTimeMillis());
+            saveHistorySnapshot(false);
+        }
+    }
+
+    private void applyVodEpisodeQueue(com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue.Cutover cutover) {
+        Flag flag = getFlag();
+        Episode next = getAdjacentEpisode(true);
+        if (flag == null || next == null || mViewModel == null) {
+            fallbackVodEpisodeQueue(cutover, true);
+            return;
+        }
+        mFlagAdapter.toggle(next);
+        setEpisodeAdapter(flag.getEpisodes());
+        prepareVodEpisodeUi(flag, next);
+        mBinding.widget.title.setSelected(true);
+        updateHistory(next, false);
+        resetNextEpisodePreload();
+        mViewModel.adoptVodPlaylistResult(cutover.draft().result(), cutover.draft().prepared());
+        onTracksChanged();
+        if (com.github.aiyingshi.osc.tv.BuildConfig.DEBUG) android.util.Log.i("E-SP8-QUEUE", "native_transition");
     }
 
     private void invalidateVodRequests() {
-        mNextEpisodePreload.reset();
+        resetNextEpisodePreload();
         mPendingDetail = null;
         mPendingPlayer = null;
         if (mViewModel != null) {
@@ -3527,7 +3602,7 @@ private boolean runtimeSourceOnly;
         getPlayer(flag, episode, null);
     }
 
-    private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedPythonPlayer prepared) {
+    private String prepareVodEpisodeUi(Flag flag, Episode episode) {
         invalidateAutoDanmaku();
         mPendingPlayer = null;
         cancelKeySeek();
@@ -3539,12 +3614,17 @@ private boolean runtimeSourceOnly;
         String previousEpisodeKey = Objects.toString(mPlaybackEpisodeKey, "");
         mPlaybackEpisodeKey = audioQueueEpisodeKey(episode);
         mSkipKaraokeTrackAutoLoad = isMusicLike() && !TextUtils.isEmpty(previousEpisodeKey) && !TextUtils.equals(previousEpisodeKey, mPlaybackEpisodeKey);
-        SpiderDebug.log("video-flow", "player start key=%s flag=%s episode=%s url=%s", getKey(), playFlag, episode.getName(), episode.getUrl());
         mInlineLyrics = getEpisodeInlineLyrics(episode);
         applyPlaybackArtwork(episode);
         clearLyrics();
         clearKaraokeState();
         if (shouldUseImmersiveAudio()) setAudioStageVisible(true);
+        return playFlag;
+    }
+
+    private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedPythonPlayer prepared) {
+        String playFlag = prepareVodEpisodeUi(flag, episode);
+        SpiderDebug.log("video-flow", "player start key=%s flag=%s episode=%s url=%s", getKey(), playFlag, episode.getName(), episode.getUrl());
         beginPlayerContentRequest(getKey(), playFlag, episode.getUrl());
         mPlaybackFlagKey = playbackFlagKey(flag);
         if (isOriginSession()) {
@@ -3668,6 +3748,12 @@ private boolean runtimeSourceOnly;
         List<Danmaku> siteDanmakus = result.getDanmaku();
         PlayerManager danmakuManager = player();
         String beforeTrace = danmakuManager.getPlaybackTraceId();
+        if (mVodEpisodeQueue.isApplying(result)) {
+            player().setMetadata(buildMetadata());
+            player().setDanmaku(Danmaku.empty());
+            searchAutoDanmaku(result, danmakuManager, com.github.aiyingshi.osc.tv.player.PlaybackTrace.NONE);
+            return;
+        }
         if (mHistory.getPosition() > 0 || mHistory.getOpening() > 0 || isUseParse()) {
             NextEpisodePreload.discardReady();
         }
@@ -5624,13 +5710,18 @@ private boolean runtimeSourceOnly;
     }
 
     private void onRefresh() {
+        onRefresh(true);
+    }
+
+    private void onRefresh(boolean savePrevious) {
+        mVodEpisodeQueue.cancel();
         cancelKeySeek();
         Flag targetFlag = mFlagAdapter.getItemCount() == 0 ? null : getFlag();
         Episode targetEpisode = targetFlag == null || mEpisodeAdapter.getItemCount() == 0 ? null : getEpisode();
         var prepared = targetEpisode == null || player() == null ? null : mNextEpisodePreload.takePrepared(
                 player().getPlayer(), getHistoryKey(), getKey(), targetFlag.getFlag(),
                 getEpisodePlayFlag(targetFlag, targetEpisode), targetEpisode.getUrl());
-        saveHistory();
+        if (savePrevious) saveHistory();
         // 「切换线路不自动播放」：线路点击只换线路/选集列表，旧流继续播。
         // 抑制必须先于拆流，否则用户还没点具体集数，正在看的视频就先被停掉了；
         // 但仍在途的旧线路取流结果必须就地作废，否则它稍后返回会替用户自动起播旧线路。
@@ -6530,6 +6621,10 @@ private boolean runtimeSourceOnly;
         }
         if (exit && service() != null) PlaybackEventCollector.get().onStop(player());
         if (!canSavePlaybackHistory(mHistory)) return;
+        saveHistorySnapshot(exit);
+    }
+
+    private void saveHistorySnapshot(boolean exit) {
         History history = mHistory.copy();
         Task.execute(() -> {
             if (history.getDuration() > 0) history.merge().save();
@@ -6549,6 +6644,10 @@ private boolean runtimeSourceOnly;
     }
 
     private void updateHistory(Episode item) {
+        updateHistory(item, true);
+    }
+
+    private void updateHistory(Episode item, boolean sampleCurrent) {
         // 换线路或源站刷新时同一集的 URL、集名格式可能变化，统一按播放恢复规则识别。
         Episode historyEpisode = withSourceSeasonEpisodeIdentity(item);
         // 历史里那集的 URL 仍能定位到当前线路条目时（同集多版本并存）才启用版本消歧；
@@ -6557,7 +6656,7 @@ private boolean runtimeSourceOnly;
         boolean sameEpisode = historyEpisode.matchesPlayback(mHistory.getEpisode(), versionAware);
         boolean sameFlag = TextUtils.equals(mHistory.getVodFlag(), getFlag().getFlag());
         if (!sameEpisode || !sameFlag) mIntroSkipPlayback.reset();
-        if ((!sameEpisode || !sameFlag) && service() != null) {
+        if (sampleCurrent && (!sameEpisode || !sameFlag) && service() != null) {
             if (!tmdbHistoryResumePending) {
                 // 播放位置缓存继续使用源站集名，History 仅负责展示刮削后的标题。
                 String cacheName = getCurrentHistoryEpisodeCacheName();
@@ -7083,10 +7182,14 @@ private boolean runtimeSourceOnly;
 
     @Override
     protected void onReload(String msg) {
+        if (PlayerManager.RELOAD_VOD_QUEUE_REFUSED.equals(msg)) {
+            mVodEpisodeQueue.failQueuedItem();
+            return;
+        }
         if (PlayerManager.RELOAD_PREPARED_REFUSED.equals(msg)) {
             if (player() != null && mViewModel != null && isOwner()
                     && player().isCurrentVodResult(mViewModel.getPlayer().getValue())) {
-                mNextEpisodePreload.reset();
+                resetNextEpisodePreload();
                 onRefresh();
             }
             return;
@@ -9754,7 +9857,7 @@ private boolean runtimeSourceOnly;
     @Override
     protected void onStop() {
         mNextEpisodePreloadForeground = false;
-        mNextEpisodePreload.reset();
+        resetNextEpisodePreload();
         cancelTvTouch();
         cancelKeySeek();
         super.onStop();
@@ -9814,7 +9917,7 @@ private boolean runtimeSourceOnly;
 
     @Override
     protected void onDestroy() {
-        mNextEpisodePreload.reset();
+        resetNextEpisodePreload();
         mDanmakuRetired = true;
         invalidateAutoDanmaku();
         cancelKeySeek();

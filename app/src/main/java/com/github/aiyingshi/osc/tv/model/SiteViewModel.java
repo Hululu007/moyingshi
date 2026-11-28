@@ -210,6 +210,17 @@ public class SiteViewModel extends ViewModel {
     /**
      * 换条目时使旧取流请求失效；LiveData 消费方只接受下一次请求或空值。
      */
+    public void adoptVodPlaylistResult(Result result, SiteApi.PreparedPythonPlayer prepared) {
+        playback.invalidate();
+        cancelPlayerFuture();
+        try {
+            playerExecutor.submit(() -> SiteApi.commitExoPlaylistSource(prepared));
+        } catch (RejectedExecutionException cleared) {
+            // ViewModel 已清理：播放页随即销毁，提交无意义。
+        }
+        player.setValue(result);
+    }
+
     public void cancelPlayerContent() {
         playback.invalidate();
         taskIds.get(TaskType.PLAYER).incrementAndGet();
