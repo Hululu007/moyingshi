@@ -1,13 +1,16 @@
 package com.github.aiyingshi.osc.tv.api;
 
+import android.os.SystemClock;
 import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.collection.ArrayMap;
 
 import com.github.aiyingshi.osc.tv.App;
 import com.github.aiyingshi.osc.tv.R;
 import com.github.aiyingshi.osc.tv.api.config.VodConfig;
+import com.github.aiyingshi.osc.tv.api.loader.BaseLoader;
 import com.github.aiyingshi.osc.tv.bean.Class;
 import com.github.aiyingshi.osc.tv.bean.Episode;
 import com.github.aiyingshi.osc.tv.bean.Flag;
@@ -18,7 +21,9 @@ import com.github.aiyingshi.osc.tv.download.DownloadStore;
 import com.github.aiyingshi.osc.tv.download.DownloadTask;
 import com.github.aiyingshi.osc.tv.event.CatWebEvent;
 import com.github.aiyingshi.osc.tv.player.Source;
+import com.github.aiyingshi.osc.tv.playback.vod.isolation.VodResolveClient;
 import com.github.aiyingshi.osc.tv.setting.PlayerSetting;
+import com.github.aiyingshi.osc.tv.setting.PreloadSetting;
 import com.github.aiyingshi.osc.tv.setting.SiteHealthStore;
 import com.github.aiyingshi.osc.tv.utils.PushParser;
 import com.github.aiyingshi.osc.tv.utils.ResUtil;
@@ -41,11 +46,29 @@ import java.util.Map;
 import java.util.Objects;
 
 import okhttp3.Call;
+import okhttp3.HttpUrl;
 import okhttp3.Response;
 
 public class SiteApi {
 
     public static final String PUSH = "push_agent";
+    public static final String PREPARED_TRANSPORT = "com.github.aiyingshi.osc.tv.extra.PREPARED_TRANSPORT";
+    private static final Map<Result, Boolean> PREPARED_MEDIA = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    public static boolean usesPreparedTransport(@Nullable Result result) {
+        return PREPARED_MEDIA.containsKey(result);
+    }
+
+    public static final class PreparedTransportRefused extends IOException {
+        public PreparedTransportRefused() { super("Prepared playback transport refused"); }
+    }
+
+    public static boolean claimPreparedTransportRefusal(@Nullable Result result, Throwable error) {
+        for (int i = 0; error != null && i < 12; i++, error = error.getCause()) {
+            if (error instanceof PreparedTransportRefused) return PREPARED_MEDIA.remove(result) != null;
+        }
+        return false;
+    }
 
     public static String call(@NonNull Site site, @NonNull ArrayMap<String, String> params) throws IOException {
         if (!site.getExt().isEmpty()) params.put("extend", site.getExt());
@@ -280,7 +303,13 @@ public class SiteApi {
 
     @NonNull
     public static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType) throws Exception {
-        return playerContent(key, flag, id, playerType, Source.get(), true);
+        return playerContent(key, flag, id, playerType, Source.get(), true, null);
+    }
+
+    @NonNull
+    public static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType,
+                                       @Nullable PreparedPythonPlayer prepared) throws Exception {
+        return playerContent(key, flag, id, playerType, Source.get(), true, prepared);
     }
 
     @NonNull
@@ -290,11 +319,11 @@ public class SiteApi {
 
     @NonNull
     public static Result playerContentIsolated(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType) throws Exception {
-        return playerContent(key, flag, id, playerType, new Source(), false);
+        return playerContent(key, flag, id, playerType, new Source(), false, null);
     }
 
     @NonNull
-    private static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType, @NonNull Source source, boolean stopSource) throws Exception {
+    private static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType, @NonNull Source source, boolean stopSource, @Nullable PreparedPythonPlayer prepared) throws Exception {
         SpiderDebug.log("player", "key=%s,flag=%s,id=%s", key, flag, id);
         if (stopSource) source.stop();
         if (WebHomeInlineVodStore.KEY.equals(key)) return WebHomeInlineVodStore.player(flag, id);
@@ -304,7 +333,16 @@ public class SiteApi {
         if (site.getType() == 3) {
             String fallbackReason;
             try {
-                String playerContent = site.recent().spider().playerContent(flag, requestId, VodConfig.get().getFlags());
+                boolean usePrepared = prepared != null && PreloadSetting.isNextEpisodePreload()
+                        && prepared.matches(site, key, flag, id, playerType)
+                        && isDirectPreparedResult(Result.fromJson(prepared.raw()), flag);
+                String playerContent;
+                if (usePrepared) {
+                    site.recent();
+                    playerContent = prepared.raw();
+                } else {
+                    playerContent = site.recent().spider().playerContent(flag, requestId, VodConfig.get().getFlags());
+                }
                 SpiderDebug.log("player", playerContent);
                 Result result = Result.fromJson(playerContent);
                 if (shouldFallbackPushSiteResult(key, result)) {
@@ -314,6 +352,11 @@ public class SiteApi {
                     result.setUrl(source.fetch(result, playerType));
                     result.setHeader(site.getHeader());
                     result.setKey(key);
+                    if (usePrepared) {
+                        if (!isDirectPreparedResult(result, flag)) return playerContent(key, flag, id, playerType, null);
+                        PREPARED_MEDIA.put(result, true);
+                        if (com.github.aiyingshi.osc.tv.BuildConfig.DEBUG) android.util.Log.i("E-SP14-RESOLVE", "candidate_consumed");
+                    }
                     return result;
                 }
             } catch (Exception e) {
@@ -455,6 +498,118 @@ public class SiteApi {
         flag.getEpisodes().clear();
         flag.getEpisodes().addAll(episodes);
         if (current != null) flag.toggle(true, current);
+    }
+
+    public record PreparedPythonPlayer(Site site, String key, String api, String ext, String flag, String id,
+                                       int cid, Map<String, String> headers, List<String> vipFlags, long created,
+                                       String raw) {
+        private boolean matches(Site live, String key, String flag, String id, int playerType) {
+            long age = SystemClock.elapsedRealtime() - created;
+            return age >= 0 && age <= 30_000 && playerType == PlayerSetting.EXO && site == live
+                    && cid == VodConfig.getCid() && this.key.equals(key) && this.flag.equals(flag) && this.id.equals(id)
+                    && api.equals(live.getApi()) && ext.equals(live.getExt()) && headers.equals(live.getHeader())
+                    && vipFlags.equals(VodConfig.get().getFlags()) && live.getPlayUrl().isEmpty();
+        }
+    }
+
+    public static boolean supportsPythonPreload(String key) {
+        Site site = VodConfig.get().getSite(key);
+        return !WebHomeInlineVodStore.KEY.equals(key) && site.getType() == 3
+                && site.getApi().contains(".py") && site.getPlayUrl().isEmpty();
+    }
+
+    @Nullable
+    public static PreparedPythonPlayer preloadPythonPlayer(String key, String flag, String id,
+                                                           VodResolveClient client) throws InterruptedException {
+        Site site = VodConfig.get().getSite(key);
+        if (!BaseLoader.get().supportsPythonPreload(site) || !site.getPlayUrl().isEmpty()) return null;
+        String api = site.getApi();
+        String ext = site.getExt();
+        int cid = VodConfig.getCid();
+        Map<String, String> headers = Map.copyOf(site.getHeader());
+        List<String> vipFlags = List.copyOf(VodConfig.get().getFlags());
+        byte[] script = BaseLoader.get().verifiedPreloadScript(site);
+        if (script == null) return null;
+        String extend = "[]".equals(ext.trim()) ? "{}" : ext;
+        String raw = client.resolve(new VodResolveClient.Request(script, key, extend, flag, id, vipFlags));
+        if (raw == null || raw.length() > 64 * 1024) return null;
+        if (!isDirectPreparedResult(Result.fromJson(raw), flag)) return null;
+        var prepared = new PreparedPythonPlayer(site, key, api, ext, flag, id, cid, headers, vipFlags,
+                SystemClock.elapsedRealtime(), raw);
+        return prepared.matches(VodConfig.get().getSite(key), key, flag, id, PlayerSetting.EXO) ? prepared : null;
+    }
+
+    private static boolean isDirectPreparedResult(Result result, String flag) {
+        if (result == null || result.hasMsg()) return false;
+        if (result.getFlag().isEmpty()) result.setFlag(flag);
+        return flag.equals(result.getFlag()) && !result.needParse() && !result.shouldUseParse()
+                && result.getDrm() == null && result.getPlayUrl().isEmpty() && !result.getUrl().isMulti()
+                && result.getSubs().isEmpty() && result.getDanmaku().isEmpty()
+                && isRemoteDirectUrl(result.getRealUrl());
+    }
+
+    public static boolean isRemoteDirectUrl(String value) {
+        return isRemoteDirectUrlShape(value) && isConfiguredDirect(HttpUrl.parse(value));
+    }
+
+    public static boolean isRemoteDirectUrlShape(String value) {
+        if (com.github.aiyingshi.osc.tv.player.exo.MediaSourceFactory.isConcatenatingUrl(value)) return false;
+        HttpUrl url = HttpUrl.parse(value);
+        if (!isPreparedTargetShape(url)) return false;
+        String path = com.google.common.base.Ascii.toLowerCase(url.encodedPath());
+        return path.endsWith(".mp4") || path.endsWith(".m3u8");
+    }
+
+    private static boolean isSafePreparedTarget(@Nullable HttpUrl url) {
+        return isPreparedTargetShape(url) && isConfiguredDirect(url);
+    }
+
+    private static boolean isPreparedTargetShape(@Nullable HttpUrl url) {
+        if (url == null || !url.username().isEmpty() || !url.password().isEmpty()) return false;
+        String host = url.host();
+        String path = com.google.common.base.Ascii.toLowerCase(url.pathSegments().get(0));
+        return !path.startsWith("proxy") && url.queryParameter("do") == null
+                && url.port() != com.github.catvod.Proxy.getPort()
+                && !host.contains("youtube.com") && !host.contains("youtu.be")
+                && !host.equals("localhost") && !host.endsWith(".localhost") && !host.startsWith("127.")
+                && !host.equals("0.0.0.0") && !host.equals("::1") && !host.startsWith("::ffff:");
+    }
+
+    private static boolean isConfiguredDirect(HttpUrl url) {
+        try {
+            var client = OkHttp.player();
+            var fixed = client.proxy();
+            if (fixed != null) return fixed.type() == java.net.Proxy.Type.DIRECT;
+            return client.proxySelector().select(url.uri()).stream().allMatch(proxy -> proxy.type() == java.net.Proxy.Type.DIRECT);
+        } catch (RuntimeException unknown) {
+            return false;
+        }
+    }
+
+    public static androidx.media3.datasource.DataSpec checkPreparedDataSpec(androidx.media3.datasource.DataSpec spec) throws IOException {
+        if (com.github.aiyingshi.osc.tv.player.exo.MediaSourceFactory.isConcatenatingUrl(spec.uri.toString())
+                || !isSafePreparedTarget(HttpUrl.parse(spec.uri.toString()))) throw new PreparedTransportRefused();
+        return spec;
+    }
+
+    public static Response followPreparedRedirects(okhttp3.Interceptor.Chain chain) throws IOException {
+        okhttp3.Request request = chain.request();
+        for (int hop = 0; hop < 5; hop++) {
+            if (!isSafePreparedTarget(request.url())) throw new PreparedTransportRefused();
+            Response response = chain.proceed(request);
+            if (!response.isRedirect()) return response;
+            HttpUrl target = response.headers("Location").size() == 1
+                    ? request.url().resolve(response.header("Location", "")) : null;
+            response.close();
+            if (!isSafePreparedTarget(target)) throw new PreparedTransportRefused();
+            var redirected = request.newBuilder().url(target);
+            if (!request.url().host().equals(target.host()) || request.url().port() != target.port()
+                    || !request.url().scheme().equals(target.scheme())) {
+                redirected.removeHeader("Authorization").removeHeader("Cookie").removeHeader("Proxy-Authorization");
+            }
+            request = redirected.build();
+        }
+        throw new PreparedTransportRefused();
     }
 
     @NonNull

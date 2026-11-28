@@ -3524,6 +3524,10 @@ private boolean runtimeSourceOnly;
     }
 
     private void getPlayer(Flag flag, Episode episode) {
+        getPlayer(flag, episode, null);
+    }
+
+    private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedPythonPlayer prepared) {
         invalidateAutoDanmaku();
         mPendingPlayer = null;
         cancelKeySeek();
@@ -3551,7 +3555,8 @@ private boolean runtimeSourceOnly;
                 showOriginError("原源会话已结束，请返回后重新打开");
                 return;
             }
-        } else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
+        } else if (prepared == null) mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
+        else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), prepared);
         mBinding.widget.title.setSelected(true);
         updateHistory(episode);
         showProgress();
@@ -5620,6 +5625,11 @@ private boolean runtimeSourceOnly;
 
     private void onRefresh() {
         cancelKeySeek();
+        Flag targetFlag = mFlagAdapter.getItemCount() == 0 ? null : getFlag();
+        Episode targetEpisode = targetFlag == null || mEpisodeAdapter.getItemCount() == 0 ? null : getEpisode();
+        var prepared = targetEpisode == null || player() == null ? null : mNextEpisodePreload.takePrepared(
+                player().getPlayer(), getHistoryKey(), getKey(), targetFlag.getFlag(),
+                getEpisodePlayFlag(targetFlag, targetEpisode), targetEpisode.getUrl());
         saveHistory();
         // 「切换线路不自动播放」：线路点击只换线路/选集列表，旧流继续播。
         // 抑制必须先于拆流，否则用户还没点具体集数，正在看的视频就先被停掉了；
@@ -5640,7 +5650,9 @@ private boolean runtimeSourceOnly;
         updateVideoCover();
         if (mFlagAdapter.getItemCount() == 0) return;
         if (mEpisodeAdapter.getItemCount() == 0) return;
-        getPlayer(getFlag(), getEpisode());
+        Flag flag = getFlag();
+        Episode episode = getEpisode();
+        getPlayer(flag, episode, flag == targetFlag && episode == targetEpisode ? prepared : null);
     }
 
     private boolean onResetToggle() {
@@ -7071,6 +7083,14 @@ private boolean runtimeSourceOnly;
 
     @Override
     protected void onReload(String msg) {
+        if (PlayerManager.RELOAD_PREPARED_REFUSED.equals(msg)) {
+            if (player() != null && mViewModel != null && isOwner()
+                    && player().isCurrentVodResult(mViewModel.getPlayer().getValue())) {
+                mNextEpisodePreload.reset();
+                onRefresh();
+            }
+            return;
+        }
         recordPlayHealth(false, msg);
         if (PlayerManager.RELOAD_LUT_WARMUP.equals(msg)) {
             if (SpiderDebug.isEnabled()) SpiderDebug.log("lut-ui", "auto refresh after lut warmup playback failure key=%s episode=%s", getKey(), getEpisode() == null ? null : getEpisode().getName());

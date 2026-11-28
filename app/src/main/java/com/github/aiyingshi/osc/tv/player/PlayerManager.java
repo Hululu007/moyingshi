@@ -160,6 +160,7 @@ import java.util.regex.Pattern;
 public class PlayerManager implements ParseCallback {
 
     public static final String RELOAD_LUT_WARMUP = "__webhtv_lut_warmup_reload__";
+    public static final String RELOAD_PREPARED_REFUSED = "reload-prepared-refused";
     static final int FALLBACK_NONE = 0;
     static final int FALLBACK_DECODE = 1;
     static final int FALLBACK_PLAYER = 2;
@@ -565,6 +566,10 @@ public class PlayerManager implements ParseCallback {
 
     public MediaItem getCurrentMediaItem() {
         return player.getCurrentMediaItem();
+    }
+
+    public boolean isCurrentVodResult(Result result) {
+        return result != null && spec != null && spec.getParseResult() == result;
     }
 
     public String getPlaybackTraceId() {
@@ -9250,6 +9255,10 @@ public void resetTrack(int type) {
             if (retryMpvSurfaceDirectFailure(e)) return;
             if (retryMpvVulkanBackendFailure(e)) return;
             if (retryMpvAutoVulkanFailure(e)) return;
+            if (spec != null && com.github.aiyingshi.osc.tv.api.SiteApi.claimPreparedTransportRefusal(spec.getParseResult(), e)) {
+                callback.onReload(RELOAD_PREPARED_REFUSED);
+                return;
+            }
             PlaybackErrorClassifier.Failure failure = PlaybackErrorClassifier.classify(e, getEffectivePlaybackRoute());
             PlayerEngine.ErrorAction action = engine.handleError(e);
             int statusCode = httpStatus(e);

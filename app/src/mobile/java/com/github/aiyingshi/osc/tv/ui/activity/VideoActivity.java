@@ -3088,6 +3088,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void getPlayer(Flag flag, Episode episode) {
+        getPlayer(flag, episode, null);
+    }
+
+    private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedPythonPlayer prepared) {
         invalidateAutoDanmaku();
         mPendingPlayerResult = null;
         publishPluginEpisodeContext(episode);
@@ -3112,7 +3116,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                 showOriginError("原源会话已结束，请返回后重新打开");
                 return;
             }
-        } else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
+        } else if (prepared == null) mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
+        else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), prepared);
         mBinding.control.title.setSelected(true);
         updateHistory(episode);
         showProgress();
@@ -5537,6 +5542,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onRefresh() {
+        Flag targetFlag = mFlagAdapter.isEmpty() ? null : getFlag();
+        Episode targetEpisode = targetFlag == null || mEpisodeAdapter.isEmpty() ? null : getEpisode();
+        var prepared = targetEpisode == null || player() == null ? null : mNextEpisodePreload.takePrepared(
+                player().getPlayer(), getHistoryKey(), getKey(), targetFlag.getFlag(),
+                getEpisodePlayFlag(targetFlag, targetEpisode), targetEpisode.getUrl());
         saveHistory();
         // 「切换线路不自动播放」：线路点击只换线路/选集列表，旧流继续播。
         // 抑制必须先于拆流，否则用户还没点具体集数，正在看的视频就先被停掉了；
@@ -5556,7 +5566,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mClock.setCallback(null);
         if (mFlagAdapter.isEmpty()) return;
         if (mEpisodeAdapter.isEmpty()) return;
-        getPlayer(getFlag(), getEpisode());
+        Flag flag = getFlag();
+        Episode episode = getEpisode();
+        getPlayer(flag, episode, flag == targetFlag && episode == targetEpisode ? prepared : null);
     }
 
     private boolean onResetToggle() {
@@ -8342,6 +8354,14 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     protected void onReload(String msg) {
+        if (PlayerManager.RELOAD_PREPARED_REFUSED.equals(msg)) {
+            if (player() != null && mViewModel != null && isOwner()
+                    && player().isCurrentVodResult(mViewModel.getPlayer().getValue())) {
+                mNextEpisodePreload.reset();
+                onRefresh();
+            }
+            return;
+        }
         recordPlayHealth(false, msg);
         if (PlayerManager.RELOAD_LUT_WARMUP.equals(msg)) {
             if (SpiderDebug.isEnabled()) SpiderDebug.log("lut-ui", "auto refresh after lut warmup playback failure key=%s episode=%s", getKey(), getEpisode() == null ? null : getEpisode().getName());

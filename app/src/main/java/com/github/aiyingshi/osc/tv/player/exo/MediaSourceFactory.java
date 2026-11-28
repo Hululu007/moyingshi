@@ -336,8 +336,10 @@ public class MediaSourceFactory implements MediaSource.Factory {
         DefaultMediaSourceFactory itemFactory = createItemMediaSourceFactory(headers);
         String url = mediaItem.requestMetadata.mediaUri != null ? mediaItem.requestMetadata.mediaUri.toString() : "";
         AssFontSet fonts = assSession == null ? null : assSession.beginMediaFonts();
-        if (NextEpisodePreload.canReadStartupCache(mediaItem)) {
-            return createPlaybackSourceWithStartupCache(mediaItem, headers, fonts);
+        boolean prepared = mediaItem.requestMetadata.extras != null
+                && mediaItem.requestMetadata.extras.getBoolean(com.github.aiyingshi.osc.tv.api.SiteApi.PREPARED_TRANSPORT);
+        if (prepared || NextEpisodePreload.canReadStartupCache(mediaItem)) {
+            return createPlaybackSourceWithStartupCache(mediaItem, headers, fonts, prepared);
         }
         if (fonts != null || mediaItem.localConfiguration != null
                 && mediaItem.localConfiguration.tag instanceof com.github.aiyingshi.osc.tv.player.PlaybackDiagnosticCollector.Context) {
@@ -348,11 +350,28 @@ public class MediaSourceFactory implements MediaSource.Factory {
     }
 
     private MediaSource createPlaybackSourceWithStartupCache(MediaItem item, Map<String, String> headers,
-                                                             @Nullable AssFontSet fonts) {
-        var http = new OkHttpDataSource.Factory(OkHttp.player());
+                                                             @Nullable AssFontSet fonts, boolean prepared) {
+        var client = OkHttp.player();
+        if (prepared) {
+            var dns = client.dns();
+            client = client.newBuilder().followRedirects(false).followSslRedirects(false).proxy(java.net.Proxy.NO_PROXY)
+                    .addInterceptor(com.github.aiyingshi.osc.tv.api.SiteApi::followPreparedRedirects)
+                    .dns(host -> {
+                        var addresses = dns.lookup(host);
+                        if (addresses.stream().anyMatch(address -> address.isLoopbackAddress() || address.isAnyLocalAddress())) {
+                            var error = new java.net.UnknownHostException("Prepared playback local destination refused");
+                            error.initCause(new com.github.aiyingshi.osc.tv.api.SiteApi.PreparedTransportRefused());
+                            throw error;
+                        }
+                        return addresses;
+                    }).build();
+        }
+        var http = new OkHttpDataSource.Factory(client);
         applyHeaders(http, headers);
-        var upstream = new DefaultDataSource.Factory(App.get(), http);
-        var cache = createPlaybackCacheDataSource(getCache(), upstream, headers, item);
+        DataSource.Factory cache = prepared
+                ? new androidx.media3.datasource.ResolvingDataSource.Factory(getCacheDataSource(http),
+                        com.github.aiyingshi.osc.tv.api.SiteApi::checkPreparedDataSpec)
+                : createPlaybackCacheDataSource(getCache(), new DefaultDataSource.Factory(App.get(), http), headers, item);
         var tracked = new PlaybackBytePositionDataSource.Factory(cache);
         var prioritized = new PriorityTaskDataSource.Factory(tracked, PLAYBACK_PRIORITY_MANAGER, C.PRIORITY_PLAYBACK, false);
         var extractors = fonts != null || item.localConfiguration != null

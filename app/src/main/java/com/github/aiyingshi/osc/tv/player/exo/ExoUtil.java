@@ -374,7 +374,8 @@ public class ExoUtil {
     public static Map<String, String> extractHeaders(MediaItem item) {
         Bundle extras = item.requestMetadata.extras;
         if (extras == null) return new HashMap<>();
-        return extras.keySet().stream().filter(key -> !NextEpisodePreload.STARTUP_CACHE_EXTRA.equals(key) && extras.getString(key) != null).collect(Collectors.toMap(key -> key, extras::getString));
+        return extras.keySet().stream().filter(key -> !NextEpisodePreload.STARTUP_CACHE_EXTRA.equals(key)
+                && !com.github.aiyingshi.osc.tv.api.SiteApi.PREPARED_TRANSPORT.equals(key) && extras.getString(key) != null).collect(Collectors.toMap(key -> key, extras::getString));
     }
 
     /**
@@ -1089,7 +1090,12 @@ public class ExoUtil {
     }
 
     private static MediaItem.RequestMetadata buildRequestMetadata(PlaySpec spec) {
-        return new MediaItem.RequestMetadata.Builder().setMediaUri(spec.getUri()).setExtras(PlayerHelper.toBundle(spec.getHeaders())).build();
+        Bundle extras = PlayerHelper.toBundle(spec.getHeaders());
+        if (com.github.aiyingshi.osc.tv.api.SiteApi.usesPreparedTransport(spec.getParseResult())) {
+            if (extras == null) extras = new Bundle();
+            extras.putBoolean(com.github.aiyingshi.osc.tv.api.SiteApi.PREPARED_TRANSPORT, true);
+        }
+        return new MediaItem.RequestMetadata.Builder().setMediaUri(spec.getUri()).setExtras(extras).build();
     }
 
     private static List<MediaItem.SubtitleConfiguration> buildSubtitleConfigs(List<Sub> subs) {
