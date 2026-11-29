@@ -2762,7 +2762,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mBinding.control.title.setSelected(true);
         updateHistory(next, false);
         resetNextEpisodePreload();
-        mViewModel.adoptVodPlaylistResult(cutover.draft().result(), cutover.draft().prepared());
+        mViewModel.adoptVodPlaylistResult(cutover.draft().result(), cutover.handoff());
         onTracksChanged();
         if (com.github.aiyingshi.osc.tv.BuildConfig.DEBUG) android.util.Log.i(
                 cutover.draft().mpv() ? "P12-MPV-QUEUE" : "E-SP8-QUEUE", "native_transition");
