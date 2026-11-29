@@ -130,7 +130,8 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     // 只读，不参与任何判定；handleSetMediaItems 里随其它播放态一起清零。
     private int rebindCount;
 
-    // 临时诊断（v98 尺寸来源）：Media-track 读到的视频轨宽高，只读，不参与任何判定。
+    // Media-track 读到的视频轨宽高（v98 诊断字段，仍供诊断条显示）。自铺满修复起，
+    // readMediaTrackVideoSize() 在 videoSize 未知时用它填 videoSize（见该方法注释）。
     // mediaTrackVideoWidth/Height：-1 = 还没读到视频轨（media 为空 / 轨道列表为空 /
     // 没有视频轨）；0 = 读到了视频轨但宽高为 0。mediaTrackCount：getTrackCount()
     // 最后一次返回值，-1 = 还没读过 / media 为空。handleSetMediaItems 里一起清零。
@@ -842,13 +843,16 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     }
 
     /**
-     * 临时诊断：读 Media-track 里的视频轨宽高，只读，不参与任何判定。
+     * 读 Media-track 里的视频轨宽高。自铺满修复起，读到的尺寸在 videoSize 未知时
+     * 会填进 videoSize（见方法内注释），经 invalidateState 传出去；诊断条的
+     * mtrack 字段仍显示原始读数。
      * 注意：Media.getTracks() 在 libvlc-all 3.7.8 里是 private（AAR 字节码核对：
      * acc=0x2），App 代码调不到；公开的等价入口是 IMedia.getTrackCount() /
      * getTrack(i)（接口方法，public），返回同一批 IMedia.VideoTrack 对象，
      * width/height 是 public final 字段。本方法只读不 release：getMedia()
      * 返回的是 player 内部持有的 media 对象，不是新创建的引用。
-     * 未解析的媒体可能返回 0 条轨道——这是本诊断要验证的事实本身，不是 bug。
+     * 未解析的媒体可能返回 0 条轨道——读不到尺寸时 videoSize 保持未知，播放
+     * 不受影响（surface 走 layout，与修复前一致）。
      */
     private void readMediaTrackVideoSize() {
         try {
@@ -866,6 +870,16 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                 if (track instanceof IMedia.VideoTrack videoTrack) {
                     mediaTrackVideoWidth = videoTrack.width;
                     mediaTrackVideoHeight = videoTrack.height;
+                    // 铺满修复：onNewVideoLayout 经常不报尺寸（v98 实测 vsize=unknown
+                    // 但 mtrack=1728x720），而 refreshTracks 的每个调用点之后都会调
+                    // invalidateState()，所以这里把轨道尺寸填进 videoSize 就能经
+                    // Media3 状态差分传到 PlayerManager → onVideoSizeChanged →
+                    // syncVideoSurfaceSize。只在尺寸未知时填：vout 布局尺寸一旦到了，
+                    // onNewVideoLayout 会覆盖它（vout 尺寸是显示尺寸，更权威）。
+                    if (videoTrack.width > 0 && videoTrack.height > 0
+                            && (videoSize == null || videoSize.width <= 0 || videoSize.height <= 0)) {
+                        videoSize = new VideoSize(videoTrack.width, videoTrack.height);
+                    }
                     return;
                 }
             }
