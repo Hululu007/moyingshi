@@ -1,4 +1,4 @@
-package com.fongmi.android.tv.api.loader;
+package com.github.aiyingshi.osc.tv.api.loader;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -9,8 +9,8 @@ import static org.junit.Assert.assertTrue;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.fongmi.android.tv.subtitle.source.PythonSubtitleScriptRuntime;
-import com.fongmi.chaquo.Loader;
+import com.github.aiyingshi.osc.tv.subtitle.source.PythonSubtitleScriptRuntime;
+import com.github.aiyingshi.osc.tv.chaquo.Loader;
 import com.github.catvod.Init;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderNull;
@@ -147,7 +147,7 @@ public final class PythonEntryOwnershipDeviceTest {
 
     @Test
     public void failedReloadLeavesLiveEntryAndRegistrationCountIntact() throws Exception {
-        com.fongmi.chaquo.Spider old = new Loader().spider(SOURCE);
+        com.github.aiyingshi.osc.tv.chaquo.Spider old = new Loader().spider(SOURCE);
         try {
             assertEquals(1, action(old, "tick"));
             Object registrations = action(old, "owned-count");

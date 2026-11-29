@@ -29,7 +29,7 @@
 
 - 清理请求同步退役并交换 Jar owner，旧 owner 仍按原队列销毁；缓存整理在旧清理结束前仍可看见旧 owner 的活跃 JAR 键。`parseJar` 和 recent 更新使用同一个快照。退役后禁止 dex、代理方法、recent 和 Spider 的新发布；迟到 Spider 只销毁一次。对转译设备继续保留先前装载以及退休交错中新打开的 dex，避免 ART 卸载崩溃。
 - 按实际缓存文件互斥下载、校验及打开 dex；插件初始化和销毁不持该锁。复核保留无 MD5 的 HTTP 下载、本地文件、校验命中优先级，以及空/非 JAR 地址不触碰缓存路径。没有实际联网下载或设备 Dex 装载基准；此处依据源代码和已有路径约束。
-- ARM64 Debug 双端最终验收：`testLeanbackArm64_v8aDebugUnitTest` / `testMobileArm64_v8aDebugUnitTest`，各 `--tests com.fongmi.android.tv.api.loader.*`，`--offline`。最终构建 exit 0，Leanback **60/60**（12 类）、Mobile **49/49**（11 类），各含 Jar **9/9**；无失败或跳过，XML 晚于本次开始时间（2026-11-27T17:05:22Z）。
+- ARM64 Debug 双端最终验收：`testLeanbackArm64_v8aDebugUnitTest` / `testMobileArm64_v8aDebugUnitTest`，各 `--tests com.github.aiyingshi.osc.tv.api.loader.*`，`--offline`。最终构建 exit 0，Leanback **60/60**（12 类）、Mobile **49/49**（11 类），各含 Jar **9/9**；无失败或跳过，XML 晚于本次开始时间（2026-11-27T17:05:22Z）。
 - Windows 初跑时 Leanback 的 11 条 JS/Python 测试在 Robolectric 初始化阶段缺少 `conscrypt_jni`。最终 JVM 命令临时使用 `JAVA_TOOL_OPTIONS=-Drobolectric.conscryptMode=OFF`，未改 fixture 或断言，11 条均实际执行通过。非设备/真实站源结论。
 - 此阶段只隔离进入旧 Jar owner 后才完成的初始化；不处理尚未进入 loader 的旧配置任务，不承诺强行中止旧插件。JS/Python/Cat 的 owner 与共享 QuickJS 缓存还未调整。
 
@@ -54,7 +54,7 @@
 **验证：** 同一屏障用例从红转绿：放行旧清理后，新 loader 的入口与 import 仍命中同一缓存，源读取保持 1 次；旧缓存被清除，旧实例清理完成，新实例的 Spider 槽保留。测试使用真实 Java 读路径和清理，仅替换 QuickJS JNI 与资源 I/O，不是设备播放/真实站源测试。
 
 - ARM64 Debug：Leanback **81/81**（15 类），Mobile **49/49**（11 类），构建 exit 0，共 130 项无失败或跳过，XML 为本次运行（2026-11-28T01:43:53Z）生成。
-- 两端筛选 `com.fongmi.android.tv.api.loader.*`；Leanback 另跑代理响应兼容 14 项与代理消费者 6 项。既有 JS/Python 失败诊断 11 项通过；测试夹具只替换 JNI 初始化，由真实 Loader 构造初始化缓存。Windows JVM 临时设置 `-Drobolectric.conscryptMode=OFF`，不更改运行时配置。
+- 两端筛选 `com.github.aiyingshi.osc.tv.api.loader.*`；Leanback 另跑代理响应兼容 14 项与代理消费者 6 项。既有 JS/Python 失败诊断 11 项通过；测试夹具只替换 JNI 初始化，由真实 Loader 构造初始化缓存。Windows JVM 临时设置 `-Drobolectric.conscryptMode=OFF`，不更改运行时配置。
 - Lead 复核：`BaseLoader`、`Module`、Python/Cat、依赖、JNI 均未修改；现有 50 项 LRU 与查找规则保持；独立双参 Spider 仍使用兼容的共享缓存路径，而经 Loader 创建的 Spider 不再访问它。
 
 **QuickJS recovery anchor：** 缓存归属子项达成双端验收；以守卫提交和本地恢复标签为交付点。唯一后续候选：增加 JS owner 退役与迟到发布门控，再让 BaseLoader 交换实例；本阶段不包含该行为。
@@ -114,7 +114,7 @@
 | 等级 | 核对证据（2026-11-28，UTC+8） | 决策影响 |
 | --- | --- | --- |
 | A | 本仓 `PyLoader.getSpider/clear`、`SpiderInit.load/create`、`BaseLoader.clear/awaitClear/activePluginKeys`，及 [OpenJDK 21 ConcurrentHashMap](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/concurrent/ConcurrentHashMap.java) 的 clear/computeIfAbsent（见 JS 子项） | 旧实现初始化在 map 槽内执行，clear 可阻塞且未发布对象未被销毁。沿用经过验证的 JS 按槽协调和短锁发布语义，不重构已经验收的 JS/Jar。 |
-| A | 本仓 `com.fongmi.chaquo.Loader` 只持有进程级 app 模块句柄，构造时 Python.start 检查及调用 Python 安装日志；CPython 入口模块已隔离；5556 的 Future.cancel 实测线程带中断标志但 Python 继续 | 新 PyLoader 仅分配 Java 状态、复用既有桥接，不因换代再调用 Python 初始化或中断脚本。清理已有 Spider 仍调用 Python，不能保证对本身阻塞的 destroy/GIL 立即完成。 |
+| A | 本仓 `com.github.aiyingshi.osc.tv.chaquo.Loader` 只持有进程级 app 模块句柄，构造时 Python.start 检查及调用 Python 安装日志；CPython 入口模块已隔离；5556 的 Future.cancel 实测线程带中断标志但 Python 继续 | 新 PyLoader 仅分配 Java 状态、复用既有桥接，不因换代再调用 Python 初始化或中断脚本。清理已有 Spider 仍调用 Python，不能保证对本身阻塞的 destroy/GIL 立即完成。 |
 | A | 本仓 `chaquo.Loader.source` 先用 `Path.write` 打开同一路径直接写，`app.spider` 随后已有 `writeFile/os.replace` 且编译本次字节；`Path.read` 是离线回退 | 新旧同槽可在不等待对方初始化时共享源文件，只保留已有 Python 原子写入，避免新一代离线回退读到 Java 半写；不更改 URL、超时、按 API MD5 的路径或回退优先级。保留最近一次完整替换的源，不承诺策略性的跨世代磁盘版本排序。 |
 | B | [FongMi/TV 8b499e0972b93f6173eac0e0414485c6b894294a](https://github.com/FongMi/TV/commit/8b499e0972b93f6173eac0e0414485c6b894294a.patch) 与冻结树 SpiderLoader（见 Jar/JS 子项） | 借鉴短锁发布与退役，不移植上游运行时或强制取消。无新算法、性能或 ABI 主张，无适用的独立论文或广泛设备矩阵。 |
 

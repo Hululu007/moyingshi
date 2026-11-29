@@ -13,7 +13,7 @@
 ## 2026-11-28 横屏/平板触摸崩溃续修验收
 
 - 根因：`episodePeer`只在默认layout声明，layout-land/layout-sw600dp/layout-sw600dp-land缺失；旧ACTION_DOWN先访问peer.animate再检查enabled，因此正常横屏触摸也崩溃，尚未进入倍速回调。修复在reset后、任何View操作前判断page/peer可用与enabled，不改监听器接线/阈值/动画。
-- 五例Mobile专用真实Android测试位于`app/src/androidTestMobile/java/com/fongmi/android/tv/ui/custom/VerticalPageSwitcherDeviceTest.java`，避免影响Leanback编译：disabled+缺peer、enabled+缺peer、缺page完整DOWN/MOVE/UP/CANCEL放行；disabled不修改View状态；enabled仍跟手、显示peer并可取消。主线程异常转交JUnit而不吞掉失败。
+- 五例Mobile专用真实Android测试位于`app/src/androidTestMobile/java/com/github/aiyingshi/osc/tv/ui/custom/VerticalPageSwitcherDeviceTest.java`，避免影响Leanback编译：disabled+缺peer、enabled+缺peer、缺page完整DOWN/MOVE/UP/CANCEL放行；disabled不修改View状态；enabled仍跟手、显示peer并可取消。主线程异常转交JUnit而不吞掉失败。
 - RED：对原安装版本运行同一测试，5测试4失败（空View第70/67行及disabled修改translation）；日志`F:/temp/fork3-touch-device-red-20261128.log`。测试APK构建成功2m33s。GREEN：安装修复APK后同一测试APK、同一命令，**OK (5 tests)**；日志`F:/temp/fork3-touch-device-green-20261128.log`。
 - 同一次最终Gradle调用：`:app:testMobileArm64_v8aDebugUnitTest --tests *VerticalPageSwitchGesturesTest :app:assembleMobileArm64_v8aDebug`，**BUILD SUCCESSFUL in 3m26s**；已有单测XML3测试、0失败/错误/跳过；日志`F:/temp/fork3-touch-fix-build-20261128.log`。普通编译/APK测试不替代实际装机输入。
 - 5558/API28实际样片为设备既有`/sdcard/Movies/mov_bbb.mp4`，PCM。因保留的用户详情模式将推送送到TMDB详情页，最终使用已有direct-mode Intent extras、app自身run-as identity与明确`--user 0`打开非exported VideoActivity，没有修改设置/manifest；冷启动/权限参数错误已纠正，不算生产回归。
