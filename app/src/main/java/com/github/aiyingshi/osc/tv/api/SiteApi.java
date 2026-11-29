@@ -322,7 +322,7 @@ public class SiteApi {
 
     @NonNull
     public static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType,
-                                       @Nullable PreparedPythonPlayer prepared) throws Exception {
+                                       @Nullable PreparedVodPlayer prepared) throws Exception {
         return playerContent(key, flag, id, playerType, Source.get(), true, prepared);
     }
 
@@ -337,19 +337,19 @@ public class SiteApi {
     }
 
     @NonNull
-    private static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType, @NonNull Source source, boolean stopSource, @Nullable PreparedPythonPlayer prepared) throws Exception {
+    private static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType, @NonNull Source source, boolean stopSource, @Nullable PreparedVodPlayer prepared) throws Exception {
         SpiderDebug.log("player", "key=%s,flag=%s,id=%s", key, flag, id);
         if (stopSource) source.stop();
         if (WebHomeInlineVodStore.KEY.equals(key)) return WebHomeInlineVodStore.player(flag, id);
         Site site = VodConfig.get().getSite(key);
         String requestId = PUSH.equals(key) ? resolvePushPlayerUrl(id) : id;
+        boolean usePrepared = prepared != null && PreloadSetting.isNextEpisodePreload()
+                && prepared.matches(site, key, flag, id, playerType)
+                && isDirectPreparedResult(Result.fromJson(prepared.raw()), flag);
         if (PUSH.equals(key) && (site.isEmpty() || isLocalFileUrl(requestId))) return pushPlayer(flag, requestId, playerType, source);
         if (site.getType() == 3) {
             String fallbackReason;
             try {
-                boolean usePrepared = prepared != null && PreloadSetting.isNextEpisodePreload()
-                        && prepared.matches(site, key, flag, id, playerType)
-                        && isDirectPreparedResult(Result.fromJson(prepared.raw()), flag);
                 String playerContent;
                 if (usePrepared) {
                     site.recent();
@@ -384,7 +384,7 @@ public class SiteApi {
                 ArrayMap<String, String> params = new ArrayMap<>();
                 params.put("play", requestId);
                 params.put("flag", flag);
-                String playerContent = call(site, params);
+                String playerContent = usePrepared ? prepared.raw() : call(site, params);
                 SpiderDebug.log("player", playerContent);
                 Result result = Result.fromJson(playerContent);
                 if (shouldFallbackPushSiteResult(key, result)) {
@@ -393,6 +393,12 @@ public class SiteApi {
                     if (result.getFlag().isEmpty()) result.setFlag(flag);
                     result.setUrl(source.fetch(result, playerType));
                     result.setHeader(site.getHeader());
+                    if (usePrepared) {
+                        if (!isDirectPreparedResult(result, flag)) return playerContent(key, flag, id, playerType, null);
+                        result.setKey(key);
+                        PREPARED_MEDIA.put(result, true);
+                        if (com.github.aiyingshi.osc.tv.BuildConfig.DEBUG) android.util.Log.i("E-SP14-RESOLVE", "candidate_consumed");
+                    }
                     return result;
                 }
             } catch (Exception e) {
@@ -514,25 +520,25 @@ public class SiteApi {
         if (current != null) flag.toggle(true, current);
     }
 
-    public record PreparedPythonPlayer(Site site, String key, String api, String ext, String flag, String id,
+    public record PreparedVodPlayer(Site site, int siteType, String key, String api, String ext, String flag, String id,
                                        int cid, Map<String, String> headers, List<String> vipFlags, long created,
                                        String raw) {
         private boolean matches(Site live, String key, String flag, String id, int playerType) {
             long age = SystemClock.elapsedRealtime() - created;
             return age >= 0 && age <= 30_000 && playerType == PlayerSetting.EXO && site == live
-                    && cid == VodConfig.getCid() && this.key.equals(key) && this.flag.equals(flag) && this.id.equals(id)
+                    && siteType == live.getType() && cid == VodConfig.getCid() && this.key.equals(key) && this.flag.equals(flag) && this.id.equals(id)
                     && api.equals(live.getApi()) && ext.equals(live.getExt()) && headers.equals(live.getHeader())
                     && vipFlags.equals(VodConfig.get().getFlags()) && live.getPlayUrl().isEmpty();
         }
     }
 
-    public static boolean canReuseExoPlaylistResult(PreparedPythonPlayer prepared) {
+    public static boolean canReuseExoPlaylistResult(PreparedVodPlayer prepared) {
         return com.github.aiyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()
                 && prepared.matches(VodConfig.get().getSite(prepared.key()), prepared.key(), prepared.flag(), prepared.id(), PlayerSetting.EXO);
     }
 
     @Nullable
-    public static Result prepareExoPlaylistResult(PreparedPythonPlayer prepared, java.util.function.Consumer<okhttp3.Call> ownCall, boolean verifyManifest) {
+    public static Result prepareExoPlaylistResult(PreparedVodPlayer prepared, java.util.function.Consumer<okhttp3.Call> ownCall, boolean verifyManifest) {
         if (!canReuseExoPlaylistResult(prepared)) return null;
         Result result = Result.fromJson(prepared.raw());
         if (!isDirectPreparedResult(result, prepared.flag()) || result.hasPosition()) return null;
@@ -616,10 +622,10 @@ public class SiteApi {
         return allowed;
     }
 
-    public static void commitExoPlaylistSource(PreparedPythonPlayer prepared) {
+    public static void commitExoPlaylistSource(PreparedVodPlayer prepared) {
         if (!canReuseExoPlaylistResult(prepared)) return;
         Source.get().stop();
-        prepared.site().recent();
+        if (prepared.siteType() == 3) prepared.site().recent();
     }
 
     public static boolean supportsPythonPreload(String key) {
@@ -629,8 +635,8 @@ public class SiteApi {
     }
 
     @Nullable
-    public static PreparedPythonPlayer preloadPythonPlayer(String key, String flag, String id,
-                                                           VodResolveClient client) throws InterruptedException {
+    public static PreparedVodPlayer preloadPythonPlayer(String key, String flag, String id,
+                                                            VodResolveClient client) throws InterruptedException {
         Site site = VodConfig.get().getSite(key);
         if (!BaseLoader.get().supportsPythonPreload(site) || !site.getPlayUrl().isEmpty()) return null;
         String api = site.getApi();
@@ -644,9 +650,71 @@ public class SiteApi {
         String raw = client.resolve(new VodResolveClient.Request(script, key, extend, flag, id, vipFlags));
         if (raw == null || raw.length() > 64 * 1024) { queueProbe("worker_result_unavailable"); return null; }
         if (!isDirectPreparedResult(Result.fromJson(raw), flag)) { queueProbe("direct_result_declined"); return null; }
-        var prepared = new PreparedPythonPlayer(site, key, api, ext, flag, id, cid, headers, vipFlags,
+        var prepared = new PreparedVodPlayer(site, 3, key, api, ext, flag, id, cid, headers, vipFlags,
                 SystemClock.elapsedRealtime(), raw);
         return prepared.matches(VodConfig.get().getSite(key), key, flag, id, PlayerSetting.EXO) ? prepared : null;
+    }
+
+    public static boolean supportsTypeFourPreload(String key) {
+        return supportsTypeFourPreload(key, VodConfig.get().getSite(key));
+    }
+
+    private static boolean supportsTypeFourPreload(String key, Site site) {
+        return !WebHomeInlineVodStore.KEY.equals(key) && site.getType() == 4 && site.getPlayUrl().isEmpty()
+                && site.getExt().length() <= 1000 && isPreparedTargetShape(HttpUrl.parse(site.getApi()));
+    }
+
+    private static ArrayMap<String, String> typeFourPlayerParams(String flag, String id) {
+        var params = new ArrayMap<String, String>();
+        params.put("play", id);
+        params.put("flag", flag);
+        return params;
+    }
+
+    @Nullable
+    public static PreparedVodPlayer preloadTypeFourPlayer(String key, String flag, String id,
+                                                          java.util.function.Consumer<Call> ownCall) {
+        Site site = VodConfig.get().getSite(key);
+        if (!supportsTypeFourPreload(key, site)) return null;
+        String api = site.getApi();
+        String ext = site.getExt();
+        if (ext.length() > 1000) return null;
+        int cid = VodConfig.getCid();
+        Map<String, String> headers = Map.copyOf(site.getHeader());
+        List<String> vipFlags = List.copyOf(VodConfig.get().getFlags());
+        var params = typeFourPlayerParams(flag, id);
+        if (!ext.isEmpty()) params.put("extend", ext);
+        try {
+            var request = OkHttp.newCall(api, headers, params).request();
+            HttpUrl origin = request.url();
+            if (!isSafePreparedTarget(origin)) return null;
+            var dns = OkHttp.player().dns();
+            var client = new okhttp3.OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
+                    .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+                    .callTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+                    .dns(host -> {
+                        var addresses = dns.lookup(host);
+                        if (addresses.stream().anyMatch(address -> address.isLoopbackAddress() || address.isAnyLocalAddress()
+                                || address.isLinkLocalAddress())) throw new java.net.UnknownHostException("Prepared API destination refused");
+                        return addresses;
+                    })
+                    .addInterceptor(chain -> followPreparedRedirects(chain, origin)).build();
+            Call call = client.newCall(request);
+            ownCall.accept(call);
+            try (Response response = call.execute()) {
+                if (!response.isSuccessful()) return null;
+                var body = response.peekBody(65_537);
+                if (body.contentLength() > 65_536) return null;
+                String raw = body.string();
+                Result result = Result.fromJson(raw);
+                if (!isDirectPreparedResult(result, flag) || result.hasPosition()) return null;
+                var prepared = new PreparedVodPlayer(site, 4, key, api, ext, flag, id, cid, headers, vipFlags,
+                        SystemClock.elapsedRealtime(), raw);
+                return prepared.matches(VodConfig.get().getSite(key), key, flag, id, PlayerSetting.EXO) ? prepared : null;
+            }
+        } catch (IOException | RuntimeException refused) {
+            return null;
+        }
     }
 
     private static void queueProbe(String phase) {

@@ -171,7 +171,7 @@ public class SiteViewModel extends ViewModel {
         playerContent(key, flag, id, null);
     }
 
-    public void playerContent(String key, String flag, String id, SiteApi.PreparedPythonPlayer prepared) {
+    public void playerContent(String key, String flag, String id, SiteApi.PreparedVodPlayer prepared) {
         VodPlayRequest request = VodPlayRequest.create(key, flag, id);
         playback.requestPlayer(request);
         cancelPlayerFuture();
@@ -210,7 +210,7 @@ public class SiteViewModel extends ViewModel {
     /**
      * 换条目时使旧取流请求失效；LiveData 消费方只接受下一次请求或空值。
      */
-    public void adoptVodPlaylistResult(Result result, SiteApi.PreparedPythonPlayer prepared) {
+    public void adoptVodPlaylistResult(Result result, SiteApi.PreparedVodPlayer prepared) {
         playback.invalidate();
         cancelPlayerFuture();
         try {
