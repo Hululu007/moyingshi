@@ -7250,7 +7250,13 @@ private boolean runtimeSourceOnly;
                     scheduleShortDramaEndedFallback();
                     break;
                 }
+                boolean terminalFullscreen = isFullscreen() && !isInPictureInPictureMode() && !mAudioStageVisible
+                        && mEpisodeAdapter.getItemCount() > 0 && !hasNextEpisode();
                 checkEnded(true);
+                if (terminalFullscreen) {
+                    showControl(getFocus2());
+                    App.removeCallbacks(mR1);
+                }
                 break;
         }
     }
