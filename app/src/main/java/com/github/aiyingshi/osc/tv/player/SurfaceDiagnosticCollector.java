@@ -27,6 +27,18 @@ public final class SurfaceDiagnosticCollector implements SurfaceHolder.Callback 
     private PlayerView playerView;
     private View surfaceView;
     private String trace = "none", resizeOperation = "none";
+    // 临时诊断（v95 重绑未生效）：syncVideoSurfaceSize 最后一次走 fixed 还是 layout。
+    // 无条件记（resize() 里诊断开关关时也会返回，但这三个字段要留给屏幕诊断条读），
+    // 只读，不参与任何判定。
+    private String lastResizeMode = "none";
+    private int lastResizeWidth = -1;
+    private int lastResizeHeight = -1;
+
+    /** 临时诊断：最后一次 surface 尺寸调整的结果，fixed 带尺寸，layout/none 不带。 */
+    public String lastResizeSummary() {
+        if ("fixed".equals(lastResizeMode)) return "fixed " + lastResizeWidth + "x" + lastResizeHeight;
+        return lastResizeMode;
+    }
     private final PixelDiagnosticProbe pixelProbe = new PixelDiagnosticProbe();
     private final Runnable tick = new Runnable() {
         @Override public void run() { snapshot("periodic"); if (playerView != null) handler.postDelayed(this, 5000); }
@@ -87,6 +99,9 @@ public final class SurfaceDiagnosticCollector implements SurfaceHolder.Callback 
     }
 
     public void resize(String mode, int width, int height) {
+        lastResizeMode = mode;
+        lastResizeWidth = width;
+        lastResizeHeight = height;
         if (!PlaybackDiagnosticCollector.enabled()) return;
         resizeOperation = PlaybackDiagnosticCollector.id("surface-resize");
         log.emit("surface.resize", "player-view-request", e -> e.observed("operationId", resizeOperation)

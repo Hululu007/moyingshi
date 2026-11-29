@@ -944,11 +944,24 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         String playerText = mService == null ? "none" : player().getPlayerText();
         String sizeText = mService == null ? "?" : player().getSizeText();
         boolean nativePlayer = mService != null && player().isNativePlayer();
+        // 临时诊断（v95 重绑未生效）：第 6 行只加三个只读字段，不改行为。
+        // rebind=本次播放 rebindVideoOutput 跑了几次；lastBound=重绑认定的已绑定尺寸；
+        // surf=syncVideoSurfaceSize 最后一次走 fixed（带尺寸）还是 layout。
+        String rebindText = "n/a";
+        String lastBoundText = "n/a";
+        if (mService != null) {
+            Player active = player().getPlayer();
+            if (active instanceof VlcPlayer vlc) {
+                rebindText = String.valueOf(vlc.getRebindCount());
+                lastBoundText = vlc.getLastBoundSurfaceWidth() + "x" + vlc.getLastBoundSurfaceHeight();
+            }
+        }
         return "【诊断】" + playerText + " 视频=" + sizeText
                 + "\nplayerView=" + viewSize(view) + " content=" + viewSize(content)
                 + "\nsurface=" + surfaceName(surface) + ":" + viewSize(surface)
                 + "\nholder=" + surfaceHolderSize(surface)
-                + "\nresize=" + view.getResizeMode() + " render=" + render + " native=" + nativePlayer;
+                + "\nresize=" + view.getResizeMode() + " render=" + render + " native=" + nativePlayer
+                + "\nrebind=" + rebindText + " lastBound=" + lastBoundText + " surf=" + surfaceDiagnostics.lastResizeSummary();
     }
 
 

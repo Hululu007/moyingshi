@@ -126,6 +126,14 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     private int lastBoundSurfaceWidth;
     private int lastBoundSurfaceHeight;
     private boolean rebindingSurface;
+    // 临时诊断（v95 重绑未生效）：本次播放 rebindVideoOutput 实际跑了几次，
+    // 只读，不参与任何判定；handleSetMediaItems 里随其它播放态一起清零。
+    private int rebindCount;
+
+    // 临时诊断：只读，供诊断条显示。
+    public int getLastBoundSurfaceWidth() { return lastBoundSurfaceWidth; }
+    public int getLastBoundSurfaceHeight() { return lastBoundSurfaceHeight; }
+    public int getRebindCount() { return rebindCount; }
 
     public VlcPlayer(Context context) {
         this(context, PlayerEngine.HARD);
@@ -246,6 +254,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         renderedFirstFrameSeen = false;
         currentPlayableUrl = null;
         resourceClassification = null;
+        rebindCount = 0;
         return stopFuture;
     }
 
@@ -925,6 +934,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
      */
     private void rebindVideoOutput() {
         if (released || rebindingSurface || mediaPlayer == null || videoOutput == null) return;
+        rebindCount++;
         rebindingSurface = true;
         try {
             detachVideoOutput();
