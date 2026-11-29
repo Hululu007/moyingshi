@@ -1,6 +1,6 @@
 package com.github.aiyingshi.osc.tv.quickjs.crawler;
 
-import com.fongmi.quickjs.utils.Module;
+import com.github.aiyingshi.osc.tv.quickjs.utils.Module;
 import com.whl.quickjs.android.QuickJSLoader;
 
 import dalvik.system.DexClassLoader;
