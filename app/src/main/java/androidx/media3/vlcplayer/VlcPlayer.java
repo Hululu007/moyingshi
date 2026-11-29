@@ -130,10 +130,21 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     // 只读，不参与任何判定；handleSetMediaItems 里随其它播放态一起清零。
     private int rebindCount;
 
+    // 临时诊断（v98 尺寸来源）：Media-track 读到的视频轨宽高，只读，不参与任何判定。
+    // mediaTrackVideoWidth/Height：-1 = 还没读到视频轨（media 为空 / 轨道列表为空 /
+    // 没有视频轨）；0 = 读到了视频轨但宽高为 0。mediaTrackCount：getTrackCount()
+    // 最后一次返回值，-1 = 还没读过 / media 为空。handleSetMediaItems 里一起清零。
+    private int mediaTrackVideoWidth = -1;
+    private int mediaTrackVideoHeight = -1;
+    private int mediaTrackCount = -1;
+
     // 临时诊断：只读，供诊断条显示。
     public int getLastBoundSurfaceWidth() { return lastBoundSurfaceWidth; }
     public int getLastBoundSurfaceHeight() { return lastBoundSurfaceHeight; }
     public int getRebindCount() { return rebindCount; }
+    public int getMediaTrackVideoWidth() { return mediaTrackVideoWidth; }
+    public int getMediaTrackVideoHeight() { return mediaTrackVideoHeight; }
+    public int getMediaTrackCount() { return mediaTrackCount; }
 
     public VlcPlayer(Context context) {
         this(context, PlayerEngine.HARD);
@@ -255,6 +266,9 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         currentPlayableUrl = null;
         resourceClassification = null;
         rebindCount = 0;
+        mediaTrackVideoWidth = -1;
+        mediaTrackVideoHeight = -1;
+        mediaTrackCount = -1;
         return stopFuture;
     }
 
@@ -819,8 +833,46 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
             addTrackGroup(groups, C.TRACK_TYPE_AUDIO, mediaPlayer.getAudioTracks(), selectedAudio);
             addTrackGroup(groups, C.TRACK_TYPE_TEXT, mediaPlayer.getSpuTracks(), selectedSpu);
             currentTracks = groups.isEmpty() ? Tracks.EMPTY : new Tracks(groups);
+            // 临时诊断：ESAdded / Playing / onNewVideoLayout 都会走到这里，顺便读一次
+            // Media-track 里的视频轨宽高，只读，不参与任何判定。
+            readMediaTrackVideoSize();
         } catch (Throwable e) {
             SpiderDebug.log(TAG, "tracks refresh failed errorType=%s", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * 临时诊断：读 Media-track 里的视频轨宽高，只读，不参与任何判定。
+     * 注意：Media.getTracks() 在 libvlc-all 3.7.8 里是 private（AAR 字节码核对：
+     * acc=0x2），App 代码调不到；公开的等价入口是 IMedia.getTrackCount() /
+     * getTrack(i)（接口方法，public），返回同一批 IMedia.VideoTrack 对象，
+     * width/height 是 public final 字段。本方法只读不 release：getMedia()
+     * 返回的是 player 内部持有的 media 对象，不是新创建的引用。
+     * 未解析的媒体可能返回 0 条轨道——这是本诊断要验证的事实本身，不是 bug。
+     */
+    private void readMediaTrackVideoSize() {
+        try {
+            IMedia media = mediaPlayer.getMedia();
+            if (media == null) {
+                mediaTrackCount = -1;
+                mediaTrackVideoWidth = -1;
+                mediaTrackVideoHeight = -1;
+                return;
+            }
+            int count = media.getTrackCount();
+            mediaTrackCount = count;
+            for (int i = 0; i < count; i++) {
+                IMedia.Track track = media.getTrack(i);
+                if (track instanceof IMedia.VideoTrack videoTrack) {
+                    mediaTrackVideoWidth = videoTrack.width;
+                    mediaTrackVideoHeight = videoTrack.height;
+                    return;
+                }
+            }
+            mediaTrackVideoWidth = -1;
+            mediaTrackVideoHeight = -1;
+        } catch (Throwable e) {
+            SpiderDebug.log(TAG, "media track video size read failed errorType=%s", e.getClass().getSimpleName());
         }
     }
 

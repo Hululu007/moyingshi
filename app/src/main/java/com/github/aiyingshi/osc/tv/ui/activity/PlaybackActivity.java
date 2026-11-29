@@ -949,11 +949,26 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         // surf=syncVideoSurfaceSize 最后一次走 fixed（带尺寸）还是 layout。
         String rebindText = "n/a";
         String lastBoundText = "n/a";
+        // 临时诊断（v98 尺寸来源）：第 7 行只加两个只读字段，不改行为。
+        // vsize=引擎自己知的视频尺寸（getVideoSizeSnapshot，onNewVideoLayout 写，
+        // 与第 1 行“视频=”不同，那行走了 PlayerManager 的 getSizeText + Format 回落）；
+        // mtrack=Media-track 读到的视频轨宽高（ESAdded 时 refreshTracks 里读），
+        //   none(n=N) 表示没读到视频轨（N 为 getTrackCount() 最后一次返回值，-1=media 为空）。
+        String vsizeText = "n/a";
+        String mtrackText = "n/a";
         if (mService != null) {
             Player active = player().getPlayer();
             if (active instanceof VlcPlayer vlc) {
                 rebindText = String.valueOf(vlc.getRebindCount());
                 lastBoundText = vlc.getLastBoundSurfaceWidth() + "x" + vlc.getLastBoundSurfaceHeight();
+                VideoSize snapshot = vlc.getVideoSizeSnapshot();
+                vsizeText = snapshot == null || snapshot.width <= 0 || snapshot.height <= 0
+                        ? "unknown" : snapshot.width + "x" + snapshot.height;
+                int mediaTrackWidth = vlc.getMediaTrackVideoWidth();
+                int mediaTrackHeight = vlc.getMediaTrackVideoHeight();
+                mtrackText = (mediaTrackWidth >= 0 && mediaTrackHeight >= 0)
+                        ? mediaTrackWidth + "x" + mediaTrackHeight
+                        : "none(n=" + vlc.getMediaTrackCount() + ")";
             }
         }
         return "【诊断】" + playerText + " 视频=" + sizeText
@@ -961,7 +976,8 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
                 + "\nsurface=" + surfaceName(surface) + ":" + viewSize(surface)
                 + "\nholder=" + surfaceHolderSize(surface)
                 + "\nresize=" + view.getResizeMode() + " render=" + render + " native=" + nativePlayer
-                + "\nrebind=" + rebindText + " lastBound=" + lastBoundText + " surf=" + surfaceDiagnostics.lastResizeSummary();
+                + "\nrebind=" + rebindText + " lastBound=" + lastBoundText + " surf=" + surfaceDiagnostics.lastResizeSummary()
+                + "\nvsize=" + vsizeText + " mtrack=" + mtrackText;
     }
 
 
