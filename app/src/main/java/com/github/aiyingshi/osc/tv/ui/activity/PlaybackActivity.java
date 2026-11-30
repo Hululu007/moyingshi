@@ -977,6 +977,17 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         String voutText = "n/a";
         String firstFrameText = "n/a";
         String layoutText = "n/a";
+        // 临时诊断（v103 选轨结果）：第 9 行只加六个只读字段，不改行为。
+        // selGuard=守卫进了几次；selRet=setVideoTrack 返回值（-=没进过守卫，false=门挡了，true=过了门）；
+        // selReread=选完立即重读到的 getVideoTrack()（-=没选过）；refresh=refreshTracks 本集次数；
+        // attach=选轨那一刻 areViewsAttached（-=没选过）；wait=选轨那一刻 areSurfacesWaiting
+        // （-=没选过，n/a=读不到）。
+        String selGuardText = "n/a";
+        String selRetText = "n/a";
+        String selRereadText = "n/a";
+        String refreshText = "n/a";
+        String attachText = "n/a";
+        String waitText = "n/a";
         if (mService != null) {
             Player active = player().getPlayer();
             if (active instanceof VlcPlayer vlc) {
@@ -995,6 +1006,16 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
                 voutText = String.valueOf(vlc.getVoutEventCount());
                 firstFrameText = vlc.isRenderedFirstFrameSeen() ? "yes" : "no";
                 layoutText = vlc.isVideoLayoutSeen() ? "yes" : "no";
+                selGuardText = String.valueOf(vlc.getSelectGuardCount());
+                int selRet = vlc.getLastSelectResult();
+                selRetText = selRet < 0 ? "-" : (selRet == 1 ? "true" : "false");
+                int selReread = vlc.getLastSelectRereadId();
+                selRereadText = selReread == -2 ? "-" : String.valueOf(selReread);
+                refreshText = String.valueOf(vlc.getRefreshTracksCount());
+                int attached = vlc.getLastSelectAttached();
+                attachText = attached < 0 ? "-" : (attached == 1 ? "yes" : "no");
+                int waiting = vlc.getLastSelectWaiting();
+                waitText = waiting == -2 ? "-" : (waiting == -1 ? "n/a" : (waiting == 1 ? "yes" : "no"));
             }
         }
         return "【诊断】" + playerText + " 视频=" + sizeText
@@ -1004,7 +1025,9 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
                 + "\nresize=" + view.getResizeMode() + " render=" + render + " native=" + nativePlayer
                 + "\nrebind=" + rebindText + " lastBound=" + lastBoundText + " surf=" + surfaceDiagnostics.lastResizeSummary()
                 + "\nvsize=" + vsizeText + " mtrack=" + mtrackText
-                + "\nvtrack=" + vtrackText + " vout=" + voutText + " firstFrame=" + firstFrameText + " layout=" + layoutText;
+                + "\nvtrack=" + vtrackText + " vout=" + voutText + " firstFrame=" + firstFrameText + " layout=" + layoutText
+                + "\nselGuard=" + selGuardText + " selRet=" + selRetText + " selReread=" + selRereadText
+                + " refresh=" + refreshText + " attach=" + attachText + " wait=" + waitText;
     }
 
 

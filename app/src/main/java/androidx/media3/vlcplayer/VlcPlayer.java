@@ -147,6 +147,21 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     private boolean videoLayoutSeen;
     private int lastVideoTrackId = -2;
 
+    // 临时诊断（v103 选轨结果）：本次媒体只读，handleSetMediaItems 里随其它播放态一起清零。
+    // selectGuardCount=守卫进了几次；lastSelectResult=setVideoTrack 最后一次返回值
+    // （-1=本集还没进过守卫，0=false 门挡了，1=true）；lastSelectRereadId=选完立即重读到的
+    // getVideoTrack()（-2=还没选过）；refreshTracksCount=refreshTracks() 本集走了几次；
+    // lastSelectAttached=选轨那一刻 areViewsAttached（-1=没选过，0=false，1=true）；
+    // lastSelectWaiting=选轨那一刻 areSurfacesWaiting（-2=没选过，-1=读不到，0=false，1=true）。
+    // areSurfacesWaiting 不在 IVLCVout 接口上（3.7.8 字节码核对：只是 AWindow 的
+    // package-private 方法），只能反射读，读不到记 -1，不硬编。
+    private int selectGuardCount;
+    private int lastSelectResult = -1;
+    private int lastSelectRereadId = -2;
+    private int refreshTracksCount;
+    private int lastSelectAttached = -1;
+    private int lastSelectWaiting = -2;
+
     // 临时诊断：只读，供诊断条显示。
     public int getLastBoundSurfaceWidth() { return lastBoundSurfaceWidth; }
     public int getLastBoundSurfaceHeight() { return lastBoundSurfaceHeight; }
@@ -157,6 +172,12 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     public int getVoutEventCount() { return voutEventCount; }
     public boolean isVideoLayoutSeen() { return videoLayoutSeen; }
     public int getLastVideoTrackId() { return lastVideoTrackId; }
+    public int getSelectGuardCount() { return selectGuardCount; }
+    public int getLastSelectResult() { return lastSelectResult; }
+    public int getLastSelectRereadId() { return lastSelectRereadId; }
+    public int getRefreshTracksCount() { return refreshTracksCount; }
+    public int getLastSelectAttached() { return lastSelectAttached; }
+    public int getLastSelectWaiting() { return lastSelectWaiting; }
     // firstFrame 只是 vout 存在标志（Vout 事件到过），不是真有一帧画到 surface 上。
     public boolean isRenderedFirstFrameSeen() { return renderedFirstFrameSeen; }
 
@@ -286,6 +307,12 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         voutEventCount = 0;
         videoLayoutSeen = false;
         lastVideoTrackId = -2;
+        selectGuardCount = 0;
+        lastSelectResult = -1;
+        lastSelectRereadId = -2;
+        refreshTracksCount = 0;
+        lastSelectAttached = -1;
+        lastSelectWaiting = -2;
         return stopFuture;
     }
 
@@ -833,6 +860,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
 
     private void refreshTracks() {
         if (released || !mediaSet) return;
+        refreshTracksCount++;
         try {
             List<Tracks.Group> groups = new ArrayList<>();
             int selectedVideo = safeTrackId(() -> mediaPlayer.getVideoTrack());
@@ -850,10 +878,25 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                 // 所以这里真的选一次：refreshTracks 在 ESAdded/Playing/onNewVideoLayout
                 // 时都会走，开播没选上和断流重启后轨掉了两种情况都能盖住。选轨是异步生效的，
                 // 下一次 ESAdded/ESSelected 再走进来时 getVideoTrack() 就会报出已选 id。
+                // v103 诊断：setVideoTrack 的布尔返回值接下来存进诊断字段（只存值，不改流程；
+                // 3.7.8 字节码核对：id>=0 时先过两道门，areViewsAttached 为假或
+                // areSurfacesWaiting 为真就返回 false，只有 AWindow 恰好 READY 才调 native）。
+                // 选轨那一刻的 AWindow 状态也一起存下来，免得下次还要猜门挡在哪。
                 try {
-                    mediaPlayer.setVideoTrack(firstVideoId);
-                    SpiderDebug.log(TAG, "video track unselected, select first id=%d reported=%d", firstVideoId, selectedVideo);
+                    selectGuardCount++;
+                    Boolean attached = readAWindowAttached();
+                    Boolean waiting = readSurfacesWaiting();
+                    lastSelectAttached = attached == null ? -1 : (attached ? 1 : 0);
+                    lastSelectWaiting = waiting == null ? -1 : (waiting ? 1 : 0);
+                    boolean selectOk = mediaPlayer.setVideoTrack(firstVideoId);
+                    lastSelectResult = selectOk ? 1 : 0;
+                    SpiderDebug.log(TAG, "video track unselected, select first id=%d reported=%d ok=%b attached=%s waiting=%s refresh=%d guard=%d",
+                            firstVideoId, selectedVideo, selectOk,
+                            attached == null ? "n/a" : attached.toString(),
+                            waiting == null ? "n/a" : waiting.toString(),
+                            refreshTracksCount, selectGuardCount);
                     selectedVideo = safeTrackId(() -> mediaPlayer.getVideoTrack());
+                    lastSelectRereadId = selectedVideo;
                     lastVideoTrackId = selectedVideo;
                 } catch (Throwable e) {
                     SpiderDebug.log(TAG, "select video track failed errorType=%s", e.getClass().getSimpleName());
@@ -875,6 +918,38 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
             readMediaTrackVideoSize();
         } catch (Throwable e) {
             SpiderDebug.log(TAG, "tracks refresh failed errorType=%s", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * 临时诊断（v103）：读选轨那一刻 areViewsAttached，只读。IVLCVout 的公开方法，
+     * getVLCVout() 为空或抛错时返回 null（诊断条显示 -）。
+     */
+    private Boolean readAWindowAttached() {
+        try {
+            IVLCVout vout = mediaPlayer.getVLCVout();
+            if (vout == null) return null;
+            return vout.areViewsAttached();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * 临时诊断（v103）：读选轨那一刻 areSurfacesWaiting，只读。3.7.8 字节码核对：
+     * 该方法不在 IVLCVout 接口上，只是 AWindow 的 package-private 方法，App 代码
+     * 直接调编译不过，只能反射读；读不到（反射失败）返回 null（诊断条显示 n/a），不硬编。
+     */
+    private Boolean readSurfacesWaiting() {
+        try {
+            IVLCVout vout = mediaPlayer.getVLCVout();
+            if (vout == null) return null;
+            java.lang.reflect.Method method = vout.getClass().getDeclaredMethod("areSurfacesWaiting");
+            method.setAccessible(true);
+            Object result = method.invoke(vout);
+            return result instanceof Boolean ? (Boolean) result : null;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
