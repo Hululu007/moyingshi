@@ -139,6 +139,14 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     private int mediaTrackVideoHeight = -1;
     private int mediaTrackCount = -1;
 
+    // 临时诊断（卡画面分支判定）：本次媒体只读计数/标志，handleSetMediaItems 里随其它播放态一起清零。
+    // voutEventCount=Vout 事件到过几次；videoLayoutSeen=onNewVideoLayout 到过没到过；
+    // lastVideoTrackId=getVideoTrack() 最后一次原始返回值（-1=libvlc 没选上视频轨，
+    // -2=本次媒体还没读过）。注意 refreshTracks 里上报给 Media3 的是回落后的值，别混淆。
+    private int voutEventCount;
+    private boolean videoLayoutSeen;
+    private int lastVideoTrackId = -2;
+
     // 临时诊断：只读，供诊断条显示。
     public int getLastBoundSurfaceWidth() { return lastBoundSurfaceWidth; }
     public int getLastBoundSurfaceHeight() { return lastBoundSurfaceHeight; }
@@ -146,6 +154,11 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     public int getMediaTrackVideoWidth() { return mediaTrackVideoWidth; }
     public int getMediaTrackVideoHeight() { return mediaTrackVideoHeight; }
     public int getMediaTrackCount() { return mediaTrackCount; }
+    public int getVoutEventCount() { return voutEventCount; }
+    public boolean isVideoLayoutSeen() { return videoLayoutSeen; }
+    public int getLastVideoTrackId() { return lastVideoTrackId; }
+    // firstFrame 只是 vout 存在标志（Vout 事件到过），不是真有一帧画到 surface 上。
+    public boolean isRenderedFirstFrameSeen() { return renderedFirstFrameSeen; }
 
     public VlcPlayer(Context context) {
         this(context, PlayerEngine.HARD);
@@ -270,6 +283,9 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         mediaTrackVideoWidth = -1;
         mediaTrackVideoHeight = -1;
         mediaTrackCount = -1;
+        voutEventCount = 0;
+        videoLayoutSeen = false;
+        lastVideoTrackId = -2;
         return stopFuture;
     }
 
@@ -550,6 +566,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                 invalidateState();
                 break;
             case MediaPlayer.Event.Vout:
+                voutEventCount++;
                 if (event.getVoutCount() > 0 && !renderedFirstFrameSeen) {
                     renderedFirstFrameSeen = true;
                     newlyRenderedFirstFrame = true;
@@ -570,6 +587,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     @Override
     public void onNewVideoLayout(IVLCVout vlcVout, int width, int height,
                                  int visibleWidth, int visibleHeight, int sarNum, int sarDen) {
+        videoLayoutSeen = true;
         if (width > 0 && height > 0) {
             videoSize = new VideoSize(width, height);
         } else {
@@ -818,6 +836,8 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         try {
             List<Tracks.Group> groups = new ArrayList<>();
             int selectedVideo = safeTrackId(() -> mediaPlayer.getVideoTrack());
+            // 临时诊断：存原始返回值（回落前），-1 即 libvlc 没选上视频轨。
+            lastVideoTrackId = selectedVideo;
             int selectedAudio = safeTrackId(() -> mediaPlayer.getAudioTrack());
             int selectedSpu = safeTrackId(() -> mediaPlayer.getSpuTrack());
             MediaPlayer.TrackDescription[] videoTracks = mediaPlayer.getVideoTracks();

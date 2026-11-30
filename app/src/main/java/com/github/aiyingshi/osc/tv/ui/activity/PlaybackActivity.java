@@ -969,6 +969,14 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         //   none(n=N) 表示没读到视频轨（N 为 getTrackCount() 最后一次返回值，-1=media 为空）。
         String vsizeText = "n/a";
         String mtrackText = "n/a";
+        // 临时诊断（卡画面分支判定）：第 8 行只加四个只读字段，不改行为。
+        // vtrack=getVideoTrack() 最后一次原始返回值（-1=libvlc 没选上视频轨，n/a=本次媒体还没读过）；
+        // vout=本次媒体 Vout 事件次数；firstFrame=只是 vout 存在标志，不是真有一帧画到 surface 上；
+        // layout=onNewVideoLayout 本次媒体到没到过。
+        String vtrackText = "n/a";
+        String voutText = "n/a";
+        String firstFrameText = "n/a";
+        String layoutText = "n/a";
         if (mService != null) {
             Player active = player().getPlayer();
             if (active instanceof VlcPlayer vlc) {
@@ -982,6 +990,11 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
                 mtrackText = (mediaTrackWidth >= 0 && mediaTrackHeight >= 0)
                         ? mediaTrackWidth + "x" + mediaTrackHeight
                         : "none(n=" + vlc.getMediaTrackCount() + ")";
+                int lastVideoTrackId = vlc.getLastVideoTrackId();
+                vtrackText = lastVideoTrackId == -2 ? "n/a" : String.valueOf(lastVideoTrackId);
+                voutText = String.valueOf(vlc.getVoutEventCount());
+                firstFrameText = vlc.isRenderedFirstFrameSeen() ? "yes" : "no";
+                layoutText = vlc.isVideoLayoutSeen() ? "yes" : "no";
             }
         }
         return "【诊断】" + playerText + " 视频=" + sizeText
@@ -990,7 +1003,8 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
                 + "\nholder=" + surfaceHolderSize(surface)
                 + "\nresize=" + view.getResizeMode() + " render=" + render + " native=" + nativePlayer
                 + "\nrebind=" + rebindText + " lastBound=" + lastBoundText + " surf=" + surfaceDiagnostics.lastResizeSummary()
-                + "\nvsize=" + vsizeText + " mtrack=" + mtrackText;
+                + "\nvsize=" + vsizeText + " mtrack=" + mtrackText
+                + "\nvtrack=" + vtrackText + " vout=" + voutText + " firstFrame=" + firstFrameText + " layout=" + layoutText;
     }
 
 
