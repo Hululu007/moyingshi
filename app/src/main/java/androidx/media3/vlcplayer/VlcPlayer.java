@@ -843,12 +843,28 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
             MediaPlayer.TrackDescription[] videoTracks = mediaPlayer.getVideoTracks();
             int firstVideoId = firstVideoTrackId(videoTracks);
             if (firstVideoId >= 0 && !hasTrackId(videoTracks, selectedVideo)) {
-                // libvlc 没报出已选视频轨（getVideoTrack() 返回 -1 或与描述 id 对不上）时，
-                // 像 mpv/ijk 一样把第一条视频轨当作已选上报：只改上报给 Media3 的 Tracks，
-                // 不动 libvlc 实际选轨。否则 PlayerView 认为没有视频轨，会一直把海报
-                //（exo_artwork）盖在画面上，只剩声音和进度在走。
-                SpiderDebug.log(TAG, "video track unselected, fallback to first id=%d reported=%d", firstVideoId, selectedVideo);
-                selectedVideo = firstVideoId;
+                // libvlc 没报出已选视频轨（getVideoTrack() 返回 -1 或与描述 id 对不上）。
+                // 之前这里只把第一条视频轨当作已选上报给 Media3，libvlc 实际根本没在解
+                // 视频——画面定住/黑屏、音频照播、无错误、无回落（v101 两张截图 vtrack=-1
+                // 定分支：第 10 集新开一集、layout 都到了，轨还是 -1）。
+                // 所以这里真的选一次：refreshTracks 在 ESAdded/Playing/onNewVideoLayout
+                // 时都会走，开播没选上和断流重启后轨掉了两种情况都能盖住。选轨是异步生效的，
+                // 下一次 ESAdded/ESSelected 再走进来时 getVideoTrack() 就会报出已选 id。
+                try {
+                    mediaPlayer.setVideoTrack(firstVideoId);
+                    SpiderDebug.log(TAG, "video track unselected, select first id=%d reported=%d", firstVideoId, selectedVideo);
+                    selectedVideo = safeTrackId(() -> mediaPlayer.getVideoTrack());
+                    lastVideoTrackId = selectedVideo;
+                } catch (Throwable e) {
+                    SpiderDebug.log(TAG, "select video track failed errorType=%s", e.getClass().getSimpleName());
+                }
+                if (!hasTrackId(videoTracks, selectedVideo)) {
+                    // 选轨还没生效（或失败）时，仍像以前一样把第一条当作已选上报：
+                    // 只改上报给 Media3 的 Tracks，否则 PlayerView 认为没有视频轨，
+                    // 会一直把海报（exo_artwork）盖在画面上，只剩声音和进度在走。
+                    SpiderDebug.log(TAG, "video track unselected, fallback to first id=%d reported=%d", firstVideoId, selectedVideo);
+                    selectedVideo = firstVideoId;
+                }
             }
             addTrackGroup(groups, C.TRACK_TYPE_VIDEO, videoTracks, selectedVideo);
             addTrackGroup(groups, C.TRACK_TYPE_AUDIO, mediaPlayer.getAudioTracks(), selectedAudio);
