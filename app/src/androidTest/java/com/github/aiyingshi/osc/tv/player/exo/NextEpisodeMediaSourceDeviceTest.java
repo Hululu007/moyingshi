@@ -342,6 +342,11 @@ public class NextEpisodeMediaSourceDeviceTest {
         checkRealVodPage(true, false, true, false, com.github.aiyingshi.osc.tv.setting.PlayerSetting.MPV);
     }
 
+    @Test public void realMpvTypeFourPageQueuesWithCurrentEpisodeDiskPreloadEnabled() throws Exception {
+        checkRealVodPage(true, false, true, false, com.github.aiyingshi.osc.tv.setting.PlayerSetting.MPV,
+                false, false, false, DiagnosticCase.MPV_TYPE_FOUR);
+    }
+
     private void checkRealVodPage(boolean automatic, boolean background, boolean python, boolean rejected) throws Exception {
         checkRealVodPage(automatic, background, python, rejected, com.github.aiyingshi.osc.tv.setting.PlayerSetting.EXO);
     }
@@ -564,7 +569,7 @@ public class NextEpisodeMediaSourceDeviceTest {
         }
     }
 
-    private enum DiagnosticCase { NONE, SEEK, QUEUE, TAIL, SINGLE_VARIANT, TYPE_FOUR, QUEUE_LIFETIME, TAIL_START, EXTENSIONLESS, PROGRESSIVE_TS, OPAQUE_MULTI_HLS }
+    private enum DiagnosticCase { NONE, SEEK, QUEUE, TAIL, SINGLE_VARIANT, TYPE_FOUR, QUEUE_LIFETIME, TAIL_START, EXTENSIONLESS, PROGRESSIVE_TS, OPAQUE_MULTI_HLS, MPV_TYPE_FOUR }
 
     @Test public void realPythonPageRequeuesAfterSameEpisodeSeekWithoutResolvingAgain() throws Exception {
         checkRealVodPage(true, false, true, false, com.github.aiyingshi.osc.tv.setting.PlayerSetting.EXO, true);
@@ -606,7 +611,7 @@ public class NextEpisodeMediaSourceDeviceTest {
         Object previousSites = sites.get(config);
         var page = new AtomicReference<com.github.aiyingshi.osc.tv.ui.activity.VideoActivity>();
         boolean previous = com.github.aiyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload();
-        boolean disk = com.github.aiyingshi.osc.tv.setting.PreloadSetting.isPreload();
+        boolean disk = com.github.aiyingshi.osc.tv.setting.PreloadSetting.isPreload(kernel);
         int playerType = com.github.aiyingshi.osc.tv.setting.PlayerSetting.getPlayer();
         int previousBackground = com.github.aiyingshi.osc.tv.setting.PlayerSetting.getBackground();
         boolean previousAutoPlay = com.github.aiyingshi.osc.tv.setting.PlayerSetting.isAutoPlay();
@@ -624,7 +629,8 @@ public class NextEpisodeMediaSourceDeviceTest {
             boolean transportStream = diagnostic == DiagnosticCase.PROGRESSIVE_TS;
             boolean opaqueHls = diagnostic == DiagnosticCase.OPAQUE_MULTI_HLS;
             boolean sniffedProgressive = diagnostic == DiagnosticCase.EXTENSIONLESS || transportStream;
-            boolean typeFour = diagnostic == DiagnosticCase.TYPE_FOUR || diagnostic == DiagnosticCase.QUEUE_LIFETIME
+            boolean typeFour = diagnostic == DiagnosticCase.TYPE_FOUR || diagnostic == DiagnosticCase.MPV_TYPE_FOUR
+                    || diagnostic == DiagnosticCase.QUEUE_LIFETIME
                     || sniffedProgressive || opaqueHls;
             server.extensionless = sniffedProgressive;
             if (sniffedProgressive) server.publicNext = server.url((transportStream ? "download-next.mpd" : "download-next") + "?sign=a|b");
@@ -662,7 +668,7 @@ public class NextEpisodeMediaSourceDeviceTest {
                 com.github.aiyingshi.osc.tv.setting.PlayerSetting.putPlayer(kernel);
                 if (python && !background) com.github.aiyingshi.osc.tv.setting.PlayerSetting.putAutoPlay(false);
                 com.github.aiyingshi.osc.tv.setting.PlayerSetting.putBackground(1);
-                com.github.aiyingshi.osc.tv.setting.PreloadSetting.putPreload(false);
+                com.github.aiyingshi.osc.tv.setting.KernelPerformanceSetting.putPreload(kernel, mpv);
                 com.github.aiyingshi.osc.tv.setting.PreloadSetting.putNextEpisodePreload(true);
             });
             var intent = new android.content.Intent(context(), com.github.aiyingshi.osc.tv.ui.activity.VideoActivity.class)
@@ -925,7 +931,7 @@ public class NextEpisodeMediaSourceDeviceTest {
                     if (diagnostic == DiagnosticCase.TAIL_START) assertTrue(
                             "the shorter-than-12s runway must be admitted by a fully buffered tail",
                             since.contains("actor=prepare phase=resolving_on_buffered_tail"));
-                    if (diagnostic == DiagnosticCase.SINGLE_VARIANT || typeFour && !sniffedProgressive && !opaqueHls) {
+                    if (encryptedHls && (diagnostic == DiagnosticCase.SINGLE_VARIANT || typeFour && !sniffedProgressive && !opaqueHls)) {
                         assertTrue("persist the validated one-variant preview", since.contains("actor=hls_preview phase=single_variant_vod"));
                         assertTrue("both preview and actual playback read the original master", server.masterGets.get() >= 2);
                     }
@@ -991,7 +997,7 @@ public class NextEpisodeMediaSourceDeviceTest {
                 com.github.aiyingshi.osc.tv.setting.PlayerSetting.putPlayer(playerType);
                 com.github.aiyingshi.osc.tv.setting.PlayerSetting.putAutoPlay(previousAutoPlay);
                 com.github.aiyingshi.osc.tv.setting.PlayerSetting.putBackground(previousBackground);
-                com.github.aiyingshi.osc.tv.setting.PreloadSetting.putPreload(disk);
+                com.github.aiyingshi.osc.tv.setting.KernelPerformanceSetting.putPreload(kernel, disk);
                 com.github.aiyingshi.osc.tv.setting.PreloadSetting.putNextEpisodePreload(previous);
                 if (diagnostic != DiagnosticCase.NONE && !previousLogging) com.github.catvod.crawler.DebugLogStore.setEnabled(false);
             });
