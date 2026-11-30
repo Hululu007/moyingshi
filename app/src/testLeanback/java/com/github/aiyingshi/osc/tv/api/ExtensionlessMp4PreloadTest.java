@@ -422,8 +422,8 @@ public class ExtensionlessMp4PreloadTest {
     }
 
     @Test public void mpvQueuedLeaseOutlivesResolverTtlButRejectsScopeAndPolicyChanges() throws Exception {
-        boolean adblock = com.fongmi.android.tv.setting.Setting.isAdblock();
-        com.fongmi.android.tv.setting.Setting.putAdblock(false);
+        boolean adblock = com.github.aiyingshi.osc.tv.setting.Setting.isAdblock();
+        com.github.aiyingshi.osc.tv.setting.Setting.putAdblock(false);
         try {
             mediaPath = "/single.m3u8";
             var prepared = SiteApi.preloadTypeFourPlayer(site.getKey(), "line", "next", call -> {}, null, true);
@@ -459,26 +459,26 @@ public class ExtensionlessMp4PreloadTest {
                 assertFalse("turning preload off must still invalidate the queue", draft.isQueuedScopeCurrent());
                 PreloadSetting.putNextEpisodePreload(true);
                 assertTrue(draft.isQueuedScopeCurrent());
-                com.fongmi.android.tv.setting.Setting.putAdblock(true);
-                com.fongmi.android.tv.setting.Setting.putAdblock(false);
+                com.github.aiyingshi.osc.tv.setting.Setting.putAdblock(true);
+                com.github.aiyingshi.osc.tv.setting.Setting.putAdblock(false);
                 assertFalse("changing ad policy and back must not revive old HLS", draft.isQueuedScopeCurrent());
             }
         } finally {
-            com.fongmi.android.tv.setting.Setting.putAdblock(adblock);
+            com.github.aiyingshi.osc.tv.setting.Setting.putAdblock(adblock);
         }
     }
 
     @Test public void committedMpvSourceIgnoresResolverAgeButStillRequiresLiveScope() throws Exception {
         var prepared = SiteApi.preloadTypeFourPlayer(site.getKey(), "line", "next", call -> {}, null, true);
         assertNotNull(prepared);
-        var ctor = com.fongmi.android.tv.playback.vod.VodEpisodeQueue.SourceHandoff.class
+        var ctor = com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue.SourceHandoff.class
                 .getDeclaredConstructor(SiteApi.PreparedVodPlayer.class, boolean.class);
         ctor.setAccessible(true);
         var handoff = ctor.newInstance(prepared, true);
-        var source = com.fongmi.android.tv.player.Source.get();
+        var source = com.github.aiyingshi.osc.tv.player.Source.get();
         Object originalExtractors = ReflectionHelpers.getField(source, "extractors");
         var stopped = new AtomicInteger();
-        var extractorType = com.fongmi.android.tv.player.Source.Extractor.class;
+        var extractorType = com.github.aiyingshi.osc.tv.player.Source.Extractor.class;
         var extractor = java.lang.reflect.Proxy.newProxyInstance(extractorType.getClassLoader(),
                 new Class<?>[]{extractorType}, (proxy, method, args) -> {
                     if (method.getName().equals("stop")) stopped.incrementAndGet();
@@ -640,6 +640,66 @@ public class ExtensionlessMp4PreloadTest {
             assertNull(received.getHeader("Authorization"));
             assertNull(received.getHeader("Cookie"));
         }
+    }
+
+    @Test public void committedMpvAdTimelineReadsTheActiveLeaseAfterManifestSelection() throws Exception {
+        var type = androidx.media3.mpvplayer.VodMpvQueueTransport.class;
+        var open = type.getDeclaredMethod("open", String.class, Map.class, Interceptor.class);
+        open.setAccessible(true);
+        String original = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXTINF:6,\nc.ts\n#EXT-X-ENDLIST\n";
+        Interceptor exchange = chain -> new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(ResponseBody.create(MediaType.parse("application/vnd.apple.mpegurl"), original)).build();
+        try (var lease = (androidx.media3.mpvplayer.VodMpvQueueTransport) open.invoke(null,
+                "https://media.example/next.m3u8", Map.of(), exchange)) {
+            var player = new androidx.media3.mpvplayer.MpvPlayer(App.get(),
+                    androidx.media3.mpvplayer.MpvPlayerConfig.builder(App.get()).build());
+            boolean adblock = com.github.aiyingshi.osc.tv.setting.Setting.isAdblock();
+            try {
+                com.github.aiyingshi.osc.tv.setting.Setting.putAdblock(true);
+                player.bindCommittedVodAdTimeline(lease);
+                ReflectionHelpers.setField(player, "currentPlayableUri", lease.playbackUrl());
+                Object before = ReflectionHelpers.callInstanceMethod(player, "currentHlsAdTimeline");
+                Class<?> timelineType = Class.forName("androidx.media3.mpvplayer.HlsAdTimeline");
+                var from = timelineType.getDeclaredMethod("from", String.class, String.class);
+                from.setAccessible(true);
+                Object selected = from.invoke(null, original, original.replace("#EXTINF:6,\nb.ts\n", ""));
+                assertNotSame(before, selected);
+                ReflectionHelpers.setField(lease, "directAdTimeline", selected);
+                assertSame("the selected variant can finish preparing after commit", selected,
+                        ReflectionHelpers.callInstanceMethod(player, "currentHlsAdTimeline"));
+                ReflectionHelpers.setField(player, "currentPlayableUri", "https://media.example/different.m3u8");
+                assertNotSame("never apply candidate cuts to another source", selected,
+                        ReflectionHelpers.callInstanceMethod(player, "currentHlsAdTimeline"));
+            } finally {
+                player.bindCommittedVodAdTimeline(null);
+                com.github.aiyingshi.osc.tv.setting.Setting.putAdblock(adblock);
+                player.release();
+            }
+        }
+    }
+
+    @Test public void mpvProjectionPreservesTheFormatUsedByOrdinaryPlayback() {
+        for (String format : List.of("video/x-matroska", "video/webm", "video/mp2t", "application/octet-stream")) {
+            var prepared = new SiteApi.PreparedVodPlayer(site, 4, site.getKey(), site.getApi(), site.getExt(), "line", "next",
+                    VodConfig.getCid(), site.getHeader(), VodConfig.get().getFlags(), android.os.SystemClock.elapsedRealtime(),
+                    "{\"parse\":0,\"format\":\"" + format + "\",\"url\":\"" + base + "/download.mp4\"}");
+            var projected = SiteApi.prepareMpvPlaylistResult(prepared);
+            assertNotNull("ordinary playback MIME must not be refused: " + format, projected);
+            assertEquals(format, projected.getFormat());
+        }
+    }
+
+    @Test public void mpvResolutionDoesNotMaintainASeparateContainerSuffixWhitelist() {
+        for (String suffix : List.of("mkv", "webm", "ts", "flv", "avi", "custom")) {
+            mediaPath = "/download." + suffix + "?sign=a|b";
+            var prepared = SiteApi.preloadTypeFourPlayer(site.getKey(), "line", "next", call -> {},
+                    call -> fail("MPV must use its own media parser, not EXO format probing"), true);
+            assertNotNull("MPV candidate must not be rejected by suffix: " + suffix, prepared);
+            assertEquals(base + mediaPath, SiteApi.prepareMpvPlaylistResult(prepared).getRealUrl());
+        }
+        assertEquals(0, probes.get());
+        assertFalse(SiteApi.isMpvPreparedHttpUrl("http://127.0.0.1/episode.mkv"));
+        assertFalse(SiteApi.isMpvPreparedHttpUrl("https://media.example/proxy/episode.mkv"));
     }
 
     @Test public void exoHttpRouteIgnoresSuffixButStillExcludesLocalResources() {
