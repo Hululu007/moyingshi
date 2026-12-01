@@ -7226,6 +7226,7 @@ private boolean runtimeSourceOnly;
                 showProgress();
                 break;
             case Player.STATE_READY:
+                mClock.setCallback(this);
                 if (mPlaybackRequestActive && !mPlaybackPlayerStarted) break;
                 mPlaybackRequestActive = false;
                 mPlaybackPlayerStarted = false;
