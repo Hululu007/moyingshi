@@ -1496,8 +1496,8 @@ public class PlayerOsdController {
     }
 
     private String summarizeFrameTiming() {
-        com.github.aiyingshi.osc.tv.player.exo.ExoFrameTimingMetrics.Snapshot timing = PlaybackAnalyticsListener.getFrameTimingSnapshot();
         com.github.aiyingshi.osc.tv.player.exo.ExoFrameSchedulingExperimentMetrics.Snapshot experiment = PlaybackAnalyticsListener.getFrameSchedulingExperimentSnapshot();
+        com.github.aiyingshi.osc.tv.player.exo.ExoFrameTimingMetrics.Snapshot timing = experiment.timing();
         String unit = experiment.experimentApplied()
                 ? "帧调度A/B " + experiment.earlySchedulingThresholdUs() / 1000
                 + "ms / 耗时推进"
