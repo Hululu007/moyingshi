@@ -7,13 +7,9 @@ import android.content.ServiceConnection;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 import android.util.Log;
-import android.util.TypedValue;
 import android.view.Display;
-import android.view.Gravity;
 import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
@@ -22,8 +18,6 @@ import android.view.WindowManager;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
-import android.widget.FrameLayout;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
@@ -106,18 +100,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private ExoSubtitleSession attachedSubtitleSession;
     private final com.github.aiyingshi.osc.tv.player.SurfaceDiagnosticCollector surfaceDiagnostics =
             new com.github.aiyingshi.osc.tv.player.SurfaceDiagnosticCollector();
-
-    // 临时诊断：VLC 画面没铺满（实测窗口约 1403×592）——把 MPV_SIZE 的尺寸打在屏幕上，
-    // 用户截图就能读到。只做显示，不改任何播放行为；确诊后删除。
-    private TextView vlcDiagOverlay;
-    private final Handler vlcDiagHandler = new Handler(Looper.getMainLooper());
-    private final Runnable vlcDiagRefresh = new Runnable() {
-        @Override
-        public void run() {
-            updateVlcDiagOverlay();
-            if (!isFinishing() && !isDestroyed()) vlcDiagHandler.postDelayed(this, 1000);
-        }
-    };
 
     protected MediaController controller() {
         return mController;
@@ -916,128 +898,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
                 + " orientation=" + getResources().getConfiguration().orientation;
         Log.d(SIZE_TAG, message);
         if (SpiderDebug.isEnabled()) SpiderDebug.log("surface-size", "%s", message);
-        updateVlcDiagOverlay();
     }
-
-    private void ensureVlcDiagOverlay() {
-        if (vlcDiagOverlay != null) return;
-        View content = findViewById(android.R.id.content);
-        if (!(content instanceof FrameLayout root)) return;
-        TextView overlay = new TextView(this);
-        overlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        overlay.setTypeface(android.graphics.Typeface.MONOSPACE);
-        overlay.setTextColor(Color.WHITE);
-        overlay.setBackgroundColor(0xCC000000);
-        int pad = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 6, getResources().getDisplayMetrics());
-        overlay.setPadding(pad, pad, pad, pad);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        params.topMargin = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 8, getResources().getDisplayMetrics());
-        root.addView(overlay, params);
-        vlcDiagOverlay = overlay;
-    }
-
-    private void updateVlcDiagOverlay() {
-        if (vlcDiagOverlay == null) return;
-        PlayerManager manager = player();
-        if (manager == null || manager.isEmpty()) {
-            vlcDiagOverlay.setVisibility(View.GONE);
-            return;
-        }
-        vlcDiagOverlay.setVisibility(View.VISIBLE);
-        vlcDiagOverlay.setText(diagOverlayText());
-    }
-
-    private String diagOverlayText() {
-        PlayerView view = getExoView();
-        if (view == null) return "【诊断】playerView=null";
-        View surface = view.getVideoSurfaceView();
-        View content = view.findViewById(androidx.media3.ui.R.id.exo_content_frame);
-        String playerText = mService == null ? "none" : player().getPlayerText();
-        String sizeText = mService == null ? "?" : player().getSizeText();
-        boolean nativePlayer = mService != null && player().isNativePlayer();
-        // 临时诊断（v95 重绑未生效）：第 6 行只加三个只读字段，不改行为。
-        // rebind=本次播放 rebindVideoOutput 跑了几次；lastBound=重绑认定的已绑定尺寸；
-        // surf=syncVideoSurfaceSize 最后一次走 fixed（带尺寸）还是 layout。
-        String rebindText = "n/a";
-        String lastBoundText = "n/a";
-        // 临时诊断（v98 尺寸来源）：第 7 行只加两个只读字段，不改行为。
-        // vsize=引擎自己知的视频尺寸（getVideoSizeSnapshot，onNewVideoLayout 写，
-        // 与第 1 行“视频=”不同，那行走了 PlayerManager 的 getSizeText + Format 回落）；
-        // mtrack=Media-track 读到的视频轨宽高（ESAdded 时 refreshTracks 里读），
-        //   none(n=N) 表示没读到视频轨（N 为 getTrackCount() 最后一次返回值，-1=media 为空）。
-        String vsizeText = "n/a";
-        String mtrackText = "n/a";
-        // 临时诊断（卡画面分支判定）：第 8 行只加四个只读字段，不改行为。
-        // vtrack=getVideoTrack() 最后一次原始返回值（-1=libvlc 没选上视频轨，n/a=本次媒体还没读过）；
-        // vout=本次媒体 Vout 事件次数；firstFrame=只是 vout 存在标志，不是真有一帧画到 surface 上；
-        // layout=onNewVideoLayout 本次媒体到没到过。
-        String vtrackText = "n/a";
-        String voutText = "n/a";
-        String firstFrameText = "n/a";
-        String layoutText = "n/a";
-        // 临时诊断（v103 选轨结果）：第 9 行只加六个只读字段，不改行为。
-        // selGuard=守卫进了几次；selRet=setVideoTrack 返回值（-=没进过守卫，false=门挡了，true=过了门）；
-        // selReread=选完立即重读到的 getVideoTrack()（-=没选过）；refresh=refreshTracks 本集次数；
-        // attach=选轨那一刻 areViewsAttached（-=没选过）；wait=选轨那一刻 areSurfacesWaiting
-        // （-=没选过，n/a=读不到）。
-        // 临时诊断（v104 选轨来源）：第 7 行加 mtrackId=IMedia 第一视频轨 id（-=没读到）；
-        // 第 9 行加 vtracks=getVideoTracks() 最后一次返回值（条数:各条 id，"0:" 表示空列表）。
-        String selGuardText = "n/a";
-        String selRetText = "n/a";
-        String selRereadText = "n/a";
-        String refreshText = "n/a";
-        String attachText = "n/a";
-        String waitText = "n/a";
-        String mtrackIdText = "n/a";
-        String vtracksText = "n/a";
-        if (mService != null) {
-            Player active = player().getPlayer();
-            if (active instanceof VlcPlayer vlc) {
-                rebindText = String.valueOf(vlc.getRebindCount());
-                lastBoundText = vlc.getLastBoundSurfaceWidth() + "x" + vlc.getLastBoundSurfaceHeight();
-                VideoSize snapshot = vlc.getVideoSizeSnapshot();
-                vsizeText = snapshot == null || snapshot.width <= 0 || snapshot.height <= 0
-                        ? "unknown" : snapshot.width + "x" + snapshot.height;
-                int mediaTrackWidth = vlc.getMediaTrackVideoWidth();
-                int mediaTrackHeight = vlc.getMediaTrackVideoHeight();
-                mtrackText = (mediaTrackWidth >= 0 && mediaTrackHeight >= 0)
-                        ? mediaTrackWidth + "x" + mediaTrackHeight
-                        : "none(n=" + vlc.getMediaTrackCount() + ")";
-                int mediaTrackVideoId = vlc.getMediaTrackVideoId();
-                mtrackIdText = mediaTrackVideoId < 0 ? "-" : String.valueOf(mediaTrackVideoId);
-                int lastVideoTrackId = vlc.getLastVideoTrackId();
-                vtrackText = lastVideoTrackId == -2 ? "n/a" : String.valueOf(lastVideoTrackId);
-                voutText = String.valueOf(vlc.getVoutEventCount());
-                firstFrameText = vlc.isRenderedFirstFrameSeen() ? "yes" : "no";
-                layoutText = vlc.isVideoLayoutSeen() ? "yes" : "no";
-                selGuardText = String.valueOf(vlc.getSelectGuardCount());
-                int selRet = vlc.getLastSelectResult();
-                selRetText = selRet < 0 ? "-" : (selRet == 1 ? "true" : "false");
-                int selReread = vlc.getLastSelectRereadId();
-                selRereadText = selReread == -2 ? "-" : String.valueOf(selReread);
-                refreshText = String.valueOf(vlc.getRefreshTracksCount());
-                int attached = vlc.getLastSelectAttached();
-                attachText = attached < 0 ? "-" : (attached == 1 ? "yes" : "no");
-                int waiting = vlc.getLastSelectWaiting();
-                waitText = waiting == -2 ? "-" : (waiting == -1 ? "n/a" : (waiting == 1 ? "yes" : "no"));
-                vtracksText = vlc.getLastVideoTrackDescCount() + ":" + vlc.getLastVideoTrackDescIds();
-            }
-        }
-        return "【诊断】" + playerText + " 视频=" + sizeText
-                + "\nplayerView=" + viewSize(view) + " content=" + viewSize(content)
-                + "\nsurface=" + surfaceName(surface) + ":" + viewSize(surface)
-                + "\nholder=" + surfaceHolderSize(surface)
-                + "\nresize=" + view.getResizeMode() + " render=" + render + " native=" + nativePlayer
-                + "\nrebind=" + rebindText + " lastBound=" + lastBoundText + " surf=" + surfaceDiagnostics.lastResizeSummary()
-                + "\nvsize=" + vsizeText + " mtrack=" + mtrackText + " mtrackId=" + mtrackIdText
-                + "\nvtrack=" + vtrackText + " vout=" + voutText + " firstFrame=" + firstFrameText + " layout=" + layoutText
-                + "\nselGuard=" + selGuardText + " selRet=" + selRetText + " selReread=" + selRereadText
-                + " refresh=" + refreshText + " attach=" + attachText + " wait=" + waitText
-                + " vtracks=" + vtracksText;
-    }
-
 
     @SuppressWarnings("deprecation")
     private int displayRotation() {
@@ -1551,17 +1412,12 @@ public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
         }
         syncKeepScreenOn();
         PluginHostEvents.playbackResume(this);
-        ensureVlcDiagOverlay();
-        updateVlcDiagOverlay();
-        vlcDiagHandler.removeCallbacks(vlcDiagRefresh);
-        vlcDiagHandler.postDelayed(vlcDiagRefresh, 1000);
     }
 
     @Override
     protected void onPause() {
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "activity pause %s", lifecycleState());
         super.onPause();
-        vlcDiagHandler.removeCallbacks(vlcDiagRefresh);
         if (isRedirect() && mController != null) mController.pause();
         PluginHostEvents.playbackPause(this);
     }

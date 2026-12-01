@@ -126,72 +126,6 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     private int lastBoundSurfaceWidth;
     private int lastBoundSurfaceHeight;
     private boolean rebindingSurface;
-    // 临时诊断（v95 重绑未生效）：本次播放 rebindVideoOutput 实际跑了几次，
-    // 只读，不参与任何判定；handleSetMediaItems 里随其它播放态一起清零。
-    private int rebindCount;
-
-    // Media-track 读到的视频轨宽高（v98 诊断字段，仍供诊断条显示）。自铺满修复起，
-    // readMediaTrackVideoSize() 在 videoSize 未知时用它填 videoSize（见该方法注释）。
-    // mediaTrackVideoWidth/Height：-1 = 还没读到视频轨（media 为空 / 轨道列表为空 /
-    // 没有视频轨）；0 = 读到了视频轨但宽高为 0。mediaTrackCount：getTrackCount()
-    // 最后一次返回值，-1 = 还没读过 / media 为空。handleSetMediaItems 里一起清零。
-    private int mediaTrackVideoWidth = -1;
-    private int mediaTrackVideoHeight = -1;
-    private int mediaTrackCount = -1;
-
-    // 临时诊断（卡画面分支判定）：本次媒体只读计数/标志，handleSetMediaItems 里随其它播放态一起清零。
-    // voutEventCount=Vout 事件到过几次；videoLayoutSeen=onNewVideoLayout 到过没到过；
-    // lastVideoTrackId=getVideoTrack() 最后一次原始返回值（-1=libvlc 没选上视频轨，
-    // -2=本次媒体还没读过）。注意 refreshTracks 里上报给 Media3 的是回落后的值，别混淆。
-    private int voutEventCount;
-    private boolean videoLayoutSeen;
-    private int lastVideoTrackId = -2;
-
-    // 临时诊断（v103 选轨结果）：本次媒体只读，handleSetMediaItems 里随其它播放态一起清零。
-    // selectGuardCount=守卫进了几次；lastSelectResult=setVideoTrack 最后一次返回值
-    // （-1=本集还没进过守卫，0=false 门挡了，1=true）；lastSelectRereadId=选完立即重读到的
-    // getVideoTrack()（-2=还没选过）；refreshTracksCount=refreshTracks() 本集走了几次；
-    // lastSelectAttached=选轨那一刻 areViewsAttached（-1=没选过，0=false，1=true）；
-    // lastSelectWaiting=选轨那一刻 areSurfacesWaiting（-2=没选过，-1=读不到，0=false，1=true）。
-    // areSurfacesWaiting 不在 IVLCVout 接口上（3.7.8 字节码核对：只是 AWindow 的
-    // package-private 方法），只能反射读，读不到记 -1，不硬编。
-    private int selectGuardCount;
-    private int lastSelectResult = -1;
-    private int lastSelectRereadId = -2;
-    private int refreshTracksCount;
-    private int lastSelectAttached = -1;
-    private int lastSelectWaiting = -2;
-
-    // 临时诊断（v104 选轨来源）：本次媒体只读，handleSetMediaItems 里随其它播放态一起清零。
-    // mediaTrackVideoId=IMedia 第一视频轨 id（-1=没读到视频轨）；
-    // lastVideoTrackDescCount/lastVideoTrackDescIds=getVideoTracks() 最后一次返回值
-    // （条数/各条 id 拼成的串，"0:" 表示空列表）。
-    private int mediaTrackVideoId = -1;
-    private int lastVideoTrackDescCount;
-    private String lastVideoTrackDescIds = "";
-
-    // 临时诊断：只读，供诊断条显示。
-    public int getLastBoundSurfaceWidth() { return lastBoundSurfaceWidth; }
-    public int getLastBoundSurfaceHeight() { return lastBoundSurfaceHeight; }
-    public int getRebindCount() { return rebindCount; }
-    public int getMediaTrackVideoWidth() { return mediaTrackVideoWidth; }
-    public int getMediaTrackVideoHeight() { return mediaTrackVideoHeight; }
-    public int getMediaTrackCount() { return mediaTrackCount; }
-    public int getVoutEventCount() { return voutEventCount; }
-    public boolean isVideoLayoutSeen() { return videoLayoutSeen; }
-    public int getLastVideoTrackId() { return lastVideoTrackId; }
-    public int getSelectGuardCount() { return selectGuardCount; }
-    public int getLastSelectResult() { return lastSelectResult; }
-    public int getLastSelectRereadId() { return lastSelectRereadId; }
-    public int getRefreshTracksCount() { return refreshTracksCount; }
-    public int getLastSelectAttached() { return lastSelectAttached; }
-    public int getLastSelectWaiting() { return lastSelectWaiting; }
-    public int getMediaTrackVideoId() { return mediaTrackVideoId; }
-    public int getLastVideoTrackDescCount() { return lastVideoTrackDescCount; }
-    public String getLastVideoTrackDescIds() { return lastVideoTrackDescIds; }
-    // firstFrame 只是 vout 存在标志（Vout 事件到过），不是真有一帧画到 surface 上。
-    public boolean isRenderedFirstFrameSeen() { return renderedFirstFrameSeen; }
-
     public VlcPlayer(Context context) {
         this(context, PlayerEngine.HARD);
     }
@@ -276,10 +210,6 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         return currentTracks;
     }
 
-    public VideoSize getVideoSizeSnapshot() {
-        return videoSize;
-    }
-
     public PlaybackRoute.Resolution getPlaybackRouteResolution() {
         return PlaybackRoute.resolve(currentPlayableUrl);
     }
@@ -311,22 +241,6 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         renderedFirstFrameSeen = false;
         currentPlayableUrl = null;
         resourceClassification = null;
-        rebindCount = 0;
-        mediaTrackVideoWidth = -1;
-        mediaTrackVideoHeight = -1;
-        mediaTrackCount = -1;
-        voutEventCount = 0;
-        videoLayoutSeen = false;
-        lastVideoTrackId = -2;
-        selectGuardCount = 0;
-        lastSelectResult = -1;
-        lastSelectRereadId = -2;
-        refreshTracksCount = 0;
-        lastSelectAttached = -1;
-        lastSelectWaiting = -2;
-        mediaTrackVideoId = -1;
-        lastVideoTrackDescCount = 0;
-        lastVideoTrackDescIds = "";
         return stopFuture;
     }
 
@@ -612,7 +526,6 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                 invalidateState();
                 break;
             case MediaPlayer.Event.Vout:
-                voutEventCount++;
                 if (event.getVoutCount() > 0 && !renderedFirstFrameSeen) {
                     renderedFirstFrameSeen = true;
                     newlyRenderedFirstFrame = true;
@@ -633,7 +546,6 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     @Override
     public void onNewVideoLayout(IVLCVout vlcVout, int width, int height,
                                  int visibleWidth, int visibleHeight, int sarNum, int sarDen) {
-        videoLayoutSeen = true;
         if (width > 0 && height > 0) {
             videoSize = new VideoSize(width, height);
         } else {
@@ -879,22 +791,12 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
 
     private void refreshTracks() {
         if (released || !mediaSet) return;
-        refreshTracksCount++;
         try {
             List<Tracks.Group> groups = new ArrayList<>();
             int selectedVideo = safeTrackId(() -> mediaPlayer.getVideoTrack());
-            // 临时诊断：存原始返回值（回落前），-1 即 libvlc 没选上视频轨。
-            lastVideoTrackId = selectedVideo;
             int selectedAudio = safeTrackId(() -> mediaPlayer.getAudioTrack());
             int selectedSpu = safeTrackId(() -> mediaPlayer.getSpuTrack());
             MediaPlayer.TrackDescription[] videoTracks = mediaPlayer.getVideoTracks();
-            // 诊断：getVideoTracks() 的内容（条数/各条 id）记下来。v103 实测它在 11–13 次
-            // refreshTracks 里一直是空的——它是 nativeGetVideoTracks()，走
-            // libvlc_video_get_track_description，只读 live input 的 video-es 选项；
-            // 而 IMedia 轨道走 libvlc_media_tracks_get，读已解析媒体的轨道，两边不是
-            // 同一个来源（3.7.8 AAR + libvlc.so 字节码核对）。
-            lastVideoTrackDescCount = videoTracks == null ? 0 : videoTracks.length;
-            lastVideoTrackDescIds = describeTrackIds(videoTracks);
             int candidateVideoId = firstVideoTrackId(videoTracks);
             String candidateSource = "es";
             if (candidateVideoId < 0) {
@@ -917,26 +819,18 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                 // 所以这里真的选一次：refreshTracks 在 ESAdded/Playing/onNewVideoLayout
                 // 时都会走，开播没选上和断流重启后轨掉了两种情况都能盖住。选轨是异步生效的，
                 // 下一次 ESAdded/ESSelected 再走进来时 getVideoTrack() 就会报出已选 id。
-                // v103 诊断：setVideoTrack 的布尔返回值接下来存进诊断字段（只存值，不改流程；
+                // setVideoTrack 的布尔返回值记进日志（只记，不改流程；
                 // 3.7.8 字节码核对：id>=0 时先过两道门，areViewsAttached 为假或
                 // areSurfacesWaiting 为真就返回 false，只有 AWindow 恰好 READY 才调 native）。
-                // 选轨那一刻的 AWindow 状态也一起存下来，免得下次还要猜门挡在哪。
                 try {
-                    selectGuardCount++;
                     Boolean attached = readAWindowAttached();
                     Boolean waiting = readSurfacesWaiting();
-                    lastSelectAttached = attached == null ? -1 : (attached ? 1 : 0);
-                    lastSelectWaiting = waiting == null ? -1 : (waiting ? 1 : 0);
                     boolean selectOk = mediaPlayer.setVideoTrack(candidateVideoId);
-                    lastSelectResult = selectOk ? 1 : 0;
-                    SpiderDebug.log(TAG, "video track unselected, select first id=%d src=%s reported=%d ok=%b attached=%s waiting=%s refresh=%d guard=%d",
+                    SpiderDebug.log(TAG, "video track unselected, select first id=%d src=%s reported=%d ok=%b attached=%s waiting=%s",
                             candidateVideoId, candidateSource, selectedVideo, selectOk,
                             attached == null ? "n/a" : attached.toString(),
-                            waiting == null ? "n/a" : waiting.toString(),
-                            refreshTracksCount, selectGuardCount);
+                            waiting == null ? "n/a" : waiting.toString());
                     selectedVideo = safeTrackId(() -> mediaPlayer.getVideoTrack());
-                    lastSelectRereadId = selectedVideo;
-                    lastVideoTrackId = selectedVideo;
                 } catch (Throwable e) {
                     SpiderDebug.log(TAG, "select video track failed errorType=%s", e.getClass().getSimpleName());
                 }
@@ -994,8 +888,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
 
     /**
      * 读 Media-track 里的视频轨宽高。自铺满修复起，读到的尺寸在 videoSize 未知时
-     * 会填进 videoSize（见方法内注释），经 invalidateState 传出去；诊断条的
-     * mtrack 字段仍显示原始读数。
+     * 会填进 videoSize（见方法内注释），经 invalidateState 传出去。
      * 注意：Media.getTracks() 在 libvlc-all 3.7.8 里是 private（AAR 字节码核对：
      * acc=0x2），App 代码调不到；公开的等价入口是 IMedia.getTrackCount() /
      * getTrack(i)（接口方法，public），返回同一批 IMedia.VideoTrack 对象，
@@ -1007,21 +900,11 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     private void readMediaTrackVideoSize() {
         try {
             IMedia media = mediaPlayer.getMedia();
-            if (media == null) {
-                mediaTrackCount = -1;
-                mediaTrackVideoWidth = -1;
-                mediaTrackVideoHeight = -1;
-                mediaTrackVideoId = -1;
-                return;
-            }
+            if (media == null) return;
             int count = media.getTrackCount();
-            mediaTrackCount = count;
             for (int i = 0; i < count; i++) {
                 IMedia.Track track = media.getTrack(i);
                 if (track instanceof IMedia.VideoTrack videoTrack) {
-                    mediaTrackVideoWidth = videoTrack.width;
-                    mediaTrackVideoHeight = videoTrack.height;
-                    mediaTrackVideoId = videoTrack.id;
                     // 铺满修复：onNewVideoLayout 经常不报尺寸（v98 实测 vsize=unknown
                     // 但 mtrack=1728x720），而 refreshTracks 的每个调用点之后都会调
                     // invalidateState()，所以这里把轨道尺寸填进 videoSize 就能经
@@ -1035,9 +918,6 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                     return;
                 }
             }
-            mediaTrackVideoWidth = -1;
-            mediaTrackVideoHeight = -1;
-            mediaTrackVideoId = -1;
         } catch (Throwable e) {
             SpiderDebug.log(TAG, "media track video size read failed errorType=%s", e.getClass().getSimpleName());
         }
@@ -1079,18 +959,6 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         } catch (Throwable ignored) {
         }
         return -1;
-    }
-
-    /** getVideoTracks() 各条 id 拼成 "0,1" 这样的串，空列表返回 ""。只读。 */
-    private static String describeTrackIds(MediaPlayer.TrackDescription[] descriptions) {
-        if (descriptions == null || descriptions.length == 0) return "";
-        StringBuilder sb = new StringBuilder();
-        for (MediaPlayer.TrackDescription description : descriptions) {
-            if (description == null) continue;
-            if (sb.length() > 0) sb.append(',');
-            sb.append(description.id);
-        }
-        return sb.toString();
     }
 
     private int safeTrackId(TrackIdSupplier supplier) {
@@ -1186,7 +1054,6 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
      */
     private void rebindVideoOutput() {
         if (released || rebindingSurface || mediaPlayer == null || videoOutput == null) return;
-        rebindCount++;
         rebindingSurface = true;
         try {
             detachVideoOutput();
