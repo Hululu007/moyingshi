@@ -162,6 +162,14 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     private int lastSelectAttached = -1;
     private int lastSelectWaiting = -2;
 
+    // 临时诊断（v104 选轨来源）：本次媒体只读，handleSetMediaItems 里随其它播放态一起清零。
+    // mediaTrackVideoId=IMedia 第一视频轨 id（-1=没读到视频轨）；
+    // lastVideoTrackDescCount/lastVideoTrackDescIds=getVideoTracks() 最后一次返回值
+    // （条数/各条 id 拼成的串，"0:" 表示空列表）。
+    private int mediaTrackVideoId = -1;
+    private int lastVideoTrackDescCount;
+    private String lastVideoTrackDescIds = "";
+
     // 临时诊断：只读，供诊断条显示。
     public int getLastBoundSurfaceWidth() { return lastBoundSurfaceWidth; }
     public int getLastBoundSurfaceHeight() { return lastBoundSurfaceHeight; }
@@ -178,6 +186,9 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     public int getRefreshTracksCount() { return refreshTracksCount; }
     public int getLastSelectAttached() { return lastSelectAttached; }
     public int getLastSelectWaiting() { return lastSelectWaiting; }
+    public int getMediaTrackVideoId() { return mediaTrackVideoId; }
+    public int getLastVideoTrackDescCount() { return lastVideoTrackDescCount; }
+    public String getLastVideoTrackDescIds() { return lastVideoTrackDescIds; }
     // firstFrame 只是 vout 存在标志（Vout 事件到过），不是真有一帧画到 surface 上。
     public boolean isRenderedFirstFrameSeen() { return renderedFirstFrameSeen; }
 
@@ -313,6 +324,9 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         refreshTracksCount = 0;
         lastSelectAttached = -1;
         lastSelectWaiting = -2;
+        mediaTrackVideoId = -1;
+        lastVideoTrackDescCount = 0;
+        lastVideoTrackDescIds = "";
         return stopFuture;
     }
 
@@ -543,6 +557,11 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                     }
                 }
                 bindVideoOutput();
+                // 补选：上面那次 refreshTracks 跑在 bind 之前，AWindow 还没 attach，
+                // setVideoTrack 会被第一道门挡掉；bind 之后（surface 已建好时 AWindow
+                // 已是 READY）再跑一次，门开了就能选上。surface 还没建好时这次也选
+                // 不上，由 surfaceCreated 里那次补选兜底。
+                refreshTracks();
                 invalidateState();
                 startStateRefresh();
                 break;
@@ -869,8 +888,28 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
             int selectedAudio = safeTrackId(() -> mediaPlayer.getAudioTrack());
             int selectedSpu = safeTrackId(() -> mediaPlayer.getSpuTrack());
             MediaPlayer.TrackDescription[] videoTracks = mediaPlayer.getVideoTracks();
-            int firstVideoId = firstVideoTrackId(videoTracks);
-            if (firstVideoId >= 0 && !hasTrackId(videoTracks, selectedVideo)) {
+            // 诊断：getVideoTracks() 的内容（条数/各条 id）记下来。v103 实测它在 11–13 次
+            // refreshTracks 里一直是空的——它是 nativeGetVideoTracks()，走
+            // libvlc_video_get_track_description，只读 live input 的 video-es 选项；
+            // 而 IMedia 轨道走 libvlc_media_tracks_get，读已解析媒体的轨道，两边不是
+            // 同一个来源（3.7.8 AAR + libvlc.so 字节码核对）。
+            lastVideoTrackDescCount = videoTracks == null ? 0 : videoTracks.length;
+            lastVideoTrackDescIds = describeTrackIds(videoTracks);
+            int candidateVideoId = firstVideoTrackId(videoTracks);
+            String candidateSource = "es";
+            if (candidateVideoId < 0) {
+                // getVideoTracks() 为空时改从 IMedia 轨道取首条视频轨 id（与 mtrack 同源，
+                // 同一 refreshTracks 里已证实有轨）。IMedia.Track.id 是 public final 的
+                // libvlc ES id，与 setVideoTrack 要的 id 是同一命名空间。
+                candidateVideoId = firstMediaVideoTrackId();
+                candidateSource = "media";
+            }
+            // libvlc 已报出已选 id 时不再重复选（第 9 集 10:12 那张 vtrack=0 就是已选上，
+            // 再调 setVideoTrack 只是白折腾）；只有在列表非空且已选 id 对不上时才重选。
+            boolean needSelect = selectedVideo < 0
+                    || (videoTracks != null && videoTracks.length > 0
+                            && !hasTrackId(videoTracks, selectedVideo));
+            if (candidateVideoId >= 0 && needSelect) {
                 // libvlc 没报出已选视频轨（getVideoTrack() 返回 -1 或与描述 id 对不上）。
                 // 之前这里只把第一条视频轨当作已选上报给 Media3，libvlc 实际根本没在解
                 // 视频——画面定住/黑屏、音频照播、无错误、无回落（v101 两张截图 vtrack=-1
@@ -888,10 +927,10 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                     Boolean waiting = readSurfacesWaiting();
                     lastSelectAttached = attached == null ? -1 : (attached ? 1 : 0);
                     lastSelectWaiting = waiting == null ? -1 : (waiting ? 1 : 0);
-                    boolean selectOk = mediaPlayer.setVideoTrack(firstVideoId);
+                    boolean selectOk = mediaPlayer.setVideoTrack(candidateVideoId);
                     lastSelectResult = selectOk ? 1 : 0;
-                    SpiderDebug.log(TAG, "video track unselected, select first id=%d reported=%d ok=%b attached=%s waiting=%s refresh=%d guard=%d",
-                            firstVideoId, selectedVideo, selectOk,
+                    SpiderDebug.log(TAG, "video track unselected, select first id=%d src=%s reported=%d ok=%b attached=%s waiting=%s refresh=%d guard=%d",
+                            candidateVideoId, candidateSource, selectedVideo, selectOk,
                             attached == null ? "n/a" : attached.toString(),
                             waiting == null ? "n/a" : waiting.toString(),
                             refreshTracksCount, selectGuardCount);
@@ -905,8 +944,8 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                     // 选轨还没生效（或失败）时，仍像以前一样把第一条当作已选上报：
                     // 只改上报给 Media3 的 Tracks，否则 PlayerView 认为没有视频轨，
                     // 会一直把海报（exo_artwork）盖在画面上，只剩声音和进度在走。
-                    SpiderDebug.log(TAG, "video track unselected, fallback to first id=%d reported=%d", firstVideoId, selectedVideo);
-                    selectedVideo = firstVideoId;
+                    SpiderDebug.log(TAG, "video track unselected, fallback to first id=%d reported=%d", candidateVideoId, selectedVideo);
+                    selectedVideo = candidateVideoId;
                 }
             }
             addTrackGroup(groups, C.TRACK_TYPE_VIDEO, videoTracks, selectedVideo);
@@ -972,6 +1011,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                 mediaTrackCount = -1;
                 mediaTrackVideoWidth = -1;
                 mediaTrackVideoHeight = -1;
+                mediaTrackVideoId = -1;
                 return;
             }
             int count = media.getTrackCount();
@@ -981,6 +1021,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                 if (track instanceof IMedia.VideoTrack videoTrack) {
                     mediaTrackVideoWidth = videoTrack.width;
                     mediaTrackVideoHeight = videoTrack.height;
+                    mediaTrackVideoId = videoTrack.id;
                     // 铺满修复：onNewVideoLayout 经常不报尺寸（v98 实测 vsize=unknown
                     // 但 mtrack=1728x720），而 refreshTracks 的每个调用点之后都会调
                     // invalidateState()，所以这里把轨道尺寸填进 videoSize 就能经
@@ -996,6 +1037,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
             }
             mediaTrackVideoWidth = -1;
             mediaTrackVideoHeight = -1;
+            mediaTrackVideoId = -1;
         } catch (Throwable e) {
             SpiderDebug.log(TAG, "media track video size read failed errorType=%s", e.getClass().getSimpleName());
         }
@@ -1016,6 +1058,39 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
             if (description != null) return description.id;
         }
         return -1;
+    }
+
+    /**
+     * IMedia 轨道里第一条视频轨的 libvlc ES id，没有则返回 -1。只读，不改状态。
+     * 注意 getVideoTracks()（native，走 live input 的 video-es 选项）在这类流上
+     * 一直是空的，而 IMedia 轨道（走 libvlc_media_tracks_get，读已解析媒体）是有
+     * 轨的——两边不是同一个来源，3.7.8 AAR + libvlc.so 字节码核对过。
+     * IMedia.Track.id 是 public final 的 ES id，与 setVideoTrack 要的 id 同一命名空间。
+     */
+    private int firstMediaVideoTrackId() {
+        try {
+            IMedia media = mediaPlayer.getMedia();
+            if (media == null) return -1;
+            int count = media.getTrackCount();
+            for (int i = 0; i < count; i++) {
+                IMedia.Track track = media.getTrack(i);
+                if (track instanceof IMedia.VideoTrack) return track.id;
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
+
+    /** getVideoTracks() 各条 id 拼成 "0,1" 这样的串，空列表返回 ""。只读。 */
+    private static String describeTrackIds(MediaPlayer.TrackDescription[] descriptions) {
+        if (descriptions == null || descriptions.length == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        for (MediaPlayer.TrackDescription description : descriptions) {
+            if (description == null) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(description.id);
+        }
+        return sb.toString();
     }
 
     private int safeTrackId(TrackIdSupplier supplier) {
@@ -1177,6 +1252,10 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
             if (released) return;
             // 新 surface：按 mpv/ijk 同款做法重新接一次；surfaceChanged 紧接着会带真实尺寸再来。
             bindVideoOutput();
+            // 补选：surface 建好意味着 AWindow 已到 READY，选轨的两道门都开了；
+            // 之前 Playing/ES 事件里因门没开而没选上的轨，在这里再试一次。
+            // refreshTracks 自带 released/mediaSet 守卫，未起播时直接返回。
+            refreshTracks();
         }
 
         @Override

@@ -982,12 +982,16 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         // selReread=选完立即重读到的 getVideoTrack()（-=没选过）；refresh=refreshTracks 本集次数；
         // attach=选轨那一刻 areViewsAttached（-=没选过）；wait=选轨那一刻 areSurfacesWaiting
         // （-=没选过，n/a=读不到）。
+        // 临时诊断（v104 选轨来源）：第 7 行加 mtrackId=IMedia 第一视频轨 id（-=没读到）；
+        // 第 9 行加 vtracks=getVideoTracks() 最后一次返回值（条数:各条 id，"0:" 表示空列表）。
         String selGuardText = "n/a";
         String selRetText = "n/a";
         String selRereadText = "n/a";
         String refreshText = "n/a";
         String attachText = "n/a";
         String waitText = "n/a";
+        String mtrackIdText = "n/a";
+        String vtracksText = "n/a";
         if (mService != null) {
             Player active = player().getPlayer();
             if (active instanceof VlcPlayer vlc) {
@@ -1001,6 +1005,8 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
                 mtrackText = (mediaTrackWidth >= 0 && mediaTrackHeight >= 0)
                         ? mediaTrackWidth + "x" + mediaTrackHeight
                         : "none(n=" + vlc.getMediaTrackCount() + ")";
+                int mediaTrackVideoId = vlc.getMediaTrackVideoId();
+                mtrackIdText = mediaTrackVideoId < 0 ? "-" : String.valueOf(mediaTrackVideoId);
                 int lastVideoTrackId = vlc.getLastVideoTrackId();
                 vtrackText = lastVideoTrackId == -2 ? "n/a" : String.valueOf(lastVideoTrackId);
                 voutText = String.valueOf(vlc.getVoutEventCount());
@@ -1016,6 +1022,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
                 attachText = attached < 0 ? "-" : (attached == 1 ? "yes" : "no");
                 int waiting = vlc.getLastSelectWaiting();
                 waitText = waiting == -2 ? "-" : (waiting == -1 ? "n/a" : (waiting == 1 ? "yes" : "no"));
+                vtracksText = vlc.getLastVideoTrackDescCount() + ":" + vlc.getLastVideoTrackDescIds();
             }
         }
         return "【诊断】" + playerText + " 视频=" + sizeText
@@ -1024,10 +1031,11 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
                 + "\nholder=" + surfaceHolderSize(surface)
                 + "\nresize=" + view.getResizeMode() + " render=" + render + " native=" + nativePlayer
                 + "\nrebind=" + rebindText + " lastBound=" + lastBoundText + " surf=" + surfaceDiagnostics.lastResizeSummary()
-                + "\nvsize=" + vsizeText + " mtrack=" + mtrackText
+                + "\nvsize=" + vsizeText + " mtrack=" + mtrackText + " mtrackId=" + mtrackIdText
                 + "\nvtrack=" + vtrackText + " vout=" + voutText + " firstFrame=" + firstFrameText + " layout=" + layoutText
                 + "\nselGuard=" + selGuardText + " selRet=" + selRetText + " selReread=" + selRereadText
-                + " refresh=" + refreshText + " attach=" + attachText + " wait=" + waitText;
+                + " refresh=" + refreshText + " attach=" + attachText + " wait=" + waitText
+                + " vtracks=" + vtracksText;
     }
 
 
