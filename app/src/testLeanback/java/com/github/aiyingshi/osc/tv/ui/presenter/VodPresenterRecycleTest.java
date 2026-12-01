@@ -1,4 +1,4 @@
-package com.fongmi.android.tv.ui.presenter;
+package com.github.aiyingshi.osc.tv.ui.presenter;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -15,8 +15,8 @@ import androidx.leanback.widget.Presenter;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.request.target.DrawableImageViewTarget;
-import com.fongmi.android.tv.R;
-import com.fongmi.android.tv.bean.Style;
+import com.github.aiyingshi.osc.tv.R;
+import com.github.aiyingshi.osc.tv.bean.Style;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
