@@ -341,7 +341,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     private long cachedCacheSpeedBytesPerSecond;
     private long cachedCacheSpeedSampleAtMs = -1;
     private long cachedCacheUnderrunCount;
-    private long cachedSelectedHlsBitrate;
+    private volatile long cachedSelectedHlsBitrate;
     private long effectiveDemuxerMaxBytes;
     private long preloadCacheBaselineBytes;
     private long preloadCacheTargetBytes;
@@ -850,6 +850,10 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         }
         invalidateState();
         return Futures.immediateVoidFuture();
+    }
+
+    public long selectedHlsBitrateForPreload() {
+        return Math.max(0, cachedSelectedHlsBitrate);
     }
 
     private HlsAdTimeline currentHlsAdTimeline() {
