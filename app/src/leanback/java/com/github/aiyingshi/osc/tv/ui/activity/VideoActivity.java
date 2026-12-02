@@ -3710,6 +3710,8 @@ private boolean runtimeSourceOnly;
     }
 
     private void setPlayer(Result result) {
+        boolean prepared = mVodEpisodeQueue.isApplying(result);
+        if (prepared && (service() == null || !player().isCurrentVodResult(result))) return;
         invalidateAutoDanmaku();
         cancelKeySeek();
         // null 结果表示这次取流请求已被作废（SiteViewModel.cancelPlayerContent 会向 PLAYER
@@ -3772,9 +3774,9 @@ private boolean runtimeSourceOnly;
         List<Danmaku> siteDanmakus = result.getDanmaku();
         PlayerManager danmakuManager = player();
         String beforeTrace = danmakuManager.getPlaybackTraceId();
-        if (mVodEpisodeQueue.isApplying(result)) {
-            player().setMetadata(buildMetadata());
-            player().setDanmaku(Danmaku.empty());
+        if (prepared) {
+            danmakuManager.setMetadata(buildMetadata());
+            danmakuManager.applyPreparedVodDanmaku(result);
             searchAutoDanmaku(result, danmakuManager, com.github.aiyingshi.osc.tv.player.PlaybackTrace.NONE);
             return;
         }

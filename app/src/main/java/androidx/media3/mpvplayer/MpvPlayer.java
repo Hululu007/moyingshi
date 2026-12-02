@@ -221,6 +221,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     private final java.util.concurrent.atomic.AtomicLong propertyGeneration =
             new java.util.concurrent.atomic.AtomicLong();
     private record PropertyUpdate(long generation, Object value, long receivedNanos) {}
+    private boolean pendingQueuedSubtitles;
     private final MpvCacheTimeState cacheTimeState;
     private final MpvSeekPositionState seekPositionState;
     private final MpvMediaReplacementCoordinator mediaReplacementCoordinator;
@@ -2291,6 +2292,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 initialSeekPositionMs = C.TIME_UNSET;
                 loadStartPositionMs = C.TIME_UNSET;
                 handleEvent(MPVLib.MpvEvent.MPV_EVENT_START_FILE);
+                pendingQueuedSubtitles = true;
                 handleEvent(MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED);
                 slot.successorProperties.forEach(this::applyPropertyUpdate);
                 slot.successorProperties.clear();
@@ -3240,6 +3242,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 mediaReplacementCoordinator.onStartFile();
                 mainHandler.removeCallbacks(mediaReplacementStopTimeoutRunnable);
                 loadStarted = true;
+                pendingQueuedSubtitles = false;
                 playbackState = Player.STATE_BUFFERING;
                 loading = true;
                 fileLoaded = false;
@@ -3317,7 +3320,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                     refreshChapters();
                 }
                 if (shouldCollectDebugDetails()) PlaybackTrace.log("mpv", playbackTraceId, "event=file-loaded duration=%d size=%dx%d path=%s", cachedDurationMs, videoSize.width, videoSize.height, MpvDiagnosticsPolicy.sourceSummary(currentPlayableUri));
-                addSubtitleConfigurations();
+                if (!pendingQueuedSubtitles) addSubtitleConfigurations();
                 if (initialSeekPositionMs != C.TIME_UNSET) {
                     long targetPositionMs = resolveHlsAdSeekTarget(initialSeekPositionMs);
                     initialSeekPositionMs = C.TIME_UNSET;
@@ -3373,6 +3376,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                         invalidateState();
                     }
                 }
+                if (takeQueuedSubtitles()) addSubtitleConfigurations();
                 if (config.deferStartupTrackRefresh()) {
                     scheduleTrackRefresh("event=playback-restart");
                 }
@@ -3672,6 +3676,12 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         } catch (Throwable ignored) {
             return fallback;
         }
+    }
+
+    private boolean takeQueuedSubtitles() {
+        if (!pendingQueuedSubtitles) return false;
+        pendingQueuedSubtitles = false;
+        return true;
     }
 
     private void addSubtitleConfigurations() {
