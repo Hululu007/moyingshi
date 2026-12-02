@@ -4,7 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import com.fongmi.android.tv.player.engine.PlayerEngine;
+import com.github.aiyingshi.osc.tv.player.engine.PlayerEngine;
 
 import org.junit.Test;
 

@@ -1,4 +1,4 @@
-package com.fongmi.android.tv.perf;
+package com.github.aiyingshi.osc.tv.perf;
 
 import android.app.Instrumentation;
 import android.content.Intent;
@@ -13,7 +13,7 @@ import androidx.media3.exoplayer.DecoderCounters;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.fongmi.android.tv.player.exo.ass.AssPrototypeActivity;
+import com.github.aiyingshi.osc.tv.player.exo.ass.AssPrototypeActivity;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;

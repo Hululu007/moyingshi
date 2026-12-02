@@ -1,4 +1,4 @@
-package com.fongmi.android.tv.perf;
+package com.github.aiyingshi.osc.tv.perf;
 
 import android.app.Instrumentation;
 import android.content.Context;
@@ -15,13 +15,13 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.fongmi.android.tv.App;
-import com.fongmi.android.tv.R;
-import com.fongmi.android.tv.api.config.VodConfig;
-import com.fongmi.android.tv.bean.Config;
-import com.fongmi.android.tv.setting.Setting;
-import com.fongmi.android.tv.ui.activity.VideoActivity;
-import com.fongmi.android.tv.impl.Callback;
+import com.github.aiyingshi.osc.tv.App;
+import com.github.aiyingshi.osc.tv.R;
+import com.github.aiyingshi.osc.tv.api.config.VodConfig;
+import com.github.aiyingshi.osc.tv.bean.Config;
+import com.github.aiyingshi.osc.tv.setting.Setting;
+import com.github.aiyingshi.osc.tv.ui.activity.VideoActivity;
+import com.github.aiyingshi.osc.tv.impl.Callback;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;

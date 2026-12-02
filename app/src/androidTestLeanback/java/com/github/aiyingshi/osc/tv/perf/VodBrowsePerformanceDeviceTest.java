@@ -1,4 +1,4 @@
-package com.fongmi.android.tv.perf;
+package com.github.aiyingshi.osc.tv.perf;
 
 import android.app.Instrumentation;
 import android.content.Context;
@@ -30,16 +30,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SdkSuppress;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.fongmi.android.tv.Product;
-import com.fongmi.android.tv.R;
-import com.fongmi.android.tv.bean.Style;
-import com.fongmi.android.tv.bean.Vod;
-import com.fongmi.android.tv.databinding.FragmentTypeBinding;
-import com.fongmi.android.tv.theme.TmdbScrimHostActivity;
-import com.fongmi.android.tv.ui.custom.CustomRowPresenter;
-import com.fongmi.android.tv.ui.custom.CustomVerticalGridView;
-import com.fongmi.android.tv.ui.presenter.VodPresenter;
-import com.fongmi.android.tv.utils.ResUtil;
+import com.github.aiyingshi.osc.tv.Product;
+import com.github.aiyingshi.osc.tv.R;
+import com.github.aiyingshi.osc.tv.bean.Style;
+import com.github.aiyingshi.osc.tv.bean.Vod;
+import com.github.aiyingshi.osc.tv.databinding.FragmentTypeBinding;
+import com.github.aiyingshi.osc.tv.theme.TmdbScrimHostActivity;
+import com.github.aiyingshi.osc.tv.ui.custom.CustomRowPresenter;
+import com.github.aiyingshi.osc.tv.ui.custom.CustomVerticalGridView;
+import com.github.aiyingshi.osc.tv.ui.presenter.VodPresenter;
+import com.github.aiyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.imageview.ShapeableImageView;
 
 import org.junit.Test;
