@@ -15,7 +15,7 @@ import android.os.Process;
 import android.os.RemoteException;
 
 import com.github.aiyingshi.osc.tv.playback.origin.OriginStorageContext;
-import com.fongmi.chaquo.Loader;
+import com.github.aiyingshi.osc.tv.chaquo.Loader;
 import com.github.catvod.Init;
 import com.github.catvod.Proxy;
 import com.github.catvod.utils.Path;
