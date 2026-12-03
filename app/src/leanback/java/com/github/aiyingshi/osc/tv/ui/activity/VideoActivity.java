@@ -3073,7 +3073,7 @@ private boolean runtimeSourceOnly;
         mNextEpisodePreload.tick(nativePlayer, target, now, queueAllowed, owner.isMpv());
         var draft = canCommitVodEpisodeQueue(target) ? mNextEpisodePreload.peekPlaylistResult(nativePlayer, target, now) : null;
         mVodEpisodeQueue.offer(owner, mHistory.getEnding() > 0 ? null : target, draft,
-                draft == null ? null : buildMetadata().buildUpon().setSubtitle(getAdjacentEpisode(true).getName()).build());
+                draft == null ? null : buildMetadata().buildUpon().setSubtitle(getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1).getName()).build());
     }
 
     private boolean canCommitVodEpisodeQueue(NextEpisodePreload.Target target) {
@@ -3091,7 +3091,7 @@ private boolean runtimeSourceOnly;
         resetNextEpisodePreload();
         if (!moved) { onRefresh(); return; }
         saveVodQueuePredecessor(cutover);
-        Episode next = getAdjacentEpisode(true);
+        Episode next = getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1);
         Flag flag = getFlag();
         if (next == null || flag == null) return;
         mFlagAdapter.toggle(next);
@@ -3114,7 +3114,7 @@ private boolean runtimeSourceOnly;
 
     private void applyVodEpisodeQueue(com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue.Cutover cutover) {
         Flag flag = getFlag();
-        Episode next = getAdjacentEpisode(true);
+        Episode next = getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1);
         if (flag == null || next == null || mViewModel == null) {
             fallbackVodEpisodeQueue(cutover, true);
             return;
