@@ -337,6 +337,7 @@ public class MediaSourceFactory implements MediaSource.Factory {
         String url = mediaItem.requestMetadata.mediaUri != null ? mediaItem.requestMetadata.mediaUri.toString() : "";
         AssFontSet fonts = assSession == null ? null : assSession.createMediaFonts();
         boolean prepared = mediaItem.requestMetadata.extras != null
+                && mediaItem.requestMetadata.extras.getBoolean(com.github.aiyingshi.osc.tv.api.SiteApi.PREPARED_TRANSPORT);
         MediaSource source;
         if (!prepared && isConcatenatingUrl(url)) {
             source = createConcatenatingMediaSource(mediaItem, url, itemFactory);
