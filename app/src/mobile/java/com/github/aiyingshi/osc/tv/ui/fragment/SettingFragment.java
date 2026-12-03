@@ -107,6 +107,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
     public static final String ROW_AI = "ai";
     public static final String ROW_AD = "ad";
     public static final String ROW_ACCOUNT = "account";
+    public static final String ROW_DETAIL = "detail";
     public static final String ROW_PERSONAL = "personal";
     public static final String ROW_LOCAL_SOURCE = "local_source";
     public static final String ROW_LAB = "lab";
@@ -243,8 +244,11 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         addRow(general, inflater, R.drawable.ic_setting_ad, R.drawable.shape_setting_circle_red,
                 R.string.setting_ad, R.string.setting_ad_sub, ROW_AD, () -> getRoot().change(9));
 
-        // 账号与服务：TMDB / 个性设置
+        // 账号与服务：详情页 / TMDB / 个性设置
         ViewGroup account = addGroup(container, inflater, R.string.setting_group_account, false);
+        addRow(account, inflater, R.drawable.ic_setting_list, R.drawable.shape_setting_circle_violet,
+                R.string.setting_detail_page, R.string.setting_detail_sub, ROW_DETAIL, () -> getRoot().change(11));
+        addDivider(account);
         addRow(account, inflater, R.drawable.ic_setting_account, R.drawable.shape_setting_circle_blue,
                 R.string.setting_tmdb, R.string.setting_tmdb_sub, ROW_ACCOUNT, () -> getRoot().change(7));
         addDivider(account);
@@ -475,6 +479,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
             case ROW_AI -> getRoot().change(8);
             case ROW_AD -> getRoot().change(9);
             case ROW_ACCOUNT -> getRoot().change(7);
+            case ROW_DETAIL -> getRoot().change(11);
             case ROW_LOCAL_SOURCE -> onLocalSource();
             case ROW_LAB -> onLab();
             case ROW_GITCLOUD -> onGitCloud();

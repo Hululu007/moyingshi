@@ -128,6 +128,7 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Sit
         mBinding.cache.setOnLongClickListener(this::onCacheManage);
         mBinding.backup.setOnClickListener(this::onBackup);
         mBinding.enhance.setOnClickListener(this::onEnhance);
+        mBinding.detail.setOnClickListener(this::onDetail);
         mBinding.tmdb.setOnClickListener(this::onTmdb);
         mBinding.ai.setOnClickListener(this::onAi);
         mBinding.ad.setOnClickListener(this::onAd);
@@ -244,6 +245,10 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Sit
 
     private void onEnhance(View view) {
         SettingEnhanceActivity.start(this);
+    }
+
+    private void onDetail(View view) {
+        SettingDetailActivity.start(this);
     }
 
     private void onTmdb(View view) {
