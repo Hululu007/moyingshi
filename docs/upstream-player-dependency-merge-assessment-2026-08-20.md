@@ -5212,3 +5212,10 @@ C3 的触发来源主要是 media `990abc2368fd74779f525ee345734470659f3d53`（`
 - 唯一记录[C133-beta-merge-dev2-20261202.md](C133-beta-merge-dev2-20261202.md)：基线f3cf360b16c49b7457ffabe965fe6de33bd2d03d，beta目标3651d89b639cfefdf25bd54a9b381f55a4761521，共同祖先4c96fbe4ce25e8197be6f772e0e1295318e7de2d。完整3提交74d7903117725f42114d6817212be13e4e976bd6、3ad7586f240b4c2b999ac79e81768dbbaf8f218d、3651d89b639cfefdf25bd54a9b381f55a4761521纳入；4路径原有执行逻辑保持，C132十四非索引路径完整保留，零冲突。
 - 两轴run1/3均无实质缺陷；一项旧注释已限定更正。15类104项定向测试全过（MPV86+音频18），双端ARM64 Debug Java编译通过；仅宿主验收，不声称Android13+ Vulkan息屏实机已验证。
 - 用户授权push dev2及recovery tag、创建Silent1566/webhtv中文PR到beta，不直接merge PR；合并提交/tag由Task-Guard C133-beta-merge-dev2-20261202定位；回滚git revert -m 1。
+
+
+## C134：2026-12-03 dev2 同步 Silent1566 的 MPV 能力探测与恢复
+
+- 唯一任务记录：[C134-upstream-sync-silent1566-mpv-recovery.md](C134-upstream-sync-silent1566-mpv-recovery.md)。用户直接要求合并最新改动；不请求执行审批、不推送。
+- 冻结基线 `5743a6d95047adb8323177f4c577c55a2ba3cd1e`，目标 `b0d836de0fca05f4cc9edc56e6f73a627f9027c8`，共同祖先 `f50734b37cfc749c61344d695d1b97c7726d7412`；完整5提交/32上游路径，保留本地播放器与传输后续修复。
+- Final Lead acceptance：8个内容冲突已适配并保留本地播放/缓存/零拷贝/主题/队列所有权；Standards与Spec两轴review均0项行动发现。18个定向XML suites共111通过/1既有跳过、0失败；Mobile ARM64与Leanback ARM64 Java编译、Mobile ARM64与Leanback ARMv7 APK构建成功，两个已打包probe与NDK精确strip匹配且APK 16 KB zipalign通过；49 native +14 Java host checks、双ABI ELF/MPV native锁检查通过。Android9/OpenGL仅窄SMOKE，未实测API33+ Vulkan/Surface/AHB/DV/FEL/性能。设备偏好与mpv.conf原SHA已恢复。C134 merge commit `69ec1d23a010b5413d271482172f817ea61e54bd`，recovery tag `recovery/C134-upstream-sync-silent1566-mpv-recovery-20261203/20261203115634-69ec1d23a010`；无push。详见唯一任务记录。
