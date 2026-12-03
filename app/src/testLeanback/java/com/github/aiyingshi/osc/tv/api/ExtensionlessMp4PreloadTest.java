@@ -25,6 +25,7 @@ import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.ConscryptMode;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowConnectivityManager;
@@ -43,6 +44,7 @@ import okhttp3.mockwebserver.*;
 import okio.Buffer;
 
 @RunWith(RobolectricTestRunner.class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = 28, application = ExtensionlessMp4PreloadTest.TestApp.class)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class ExtensionlessMp4PreloadTest {

@@ -779,6 +779,7 @@ public class NextEpisodeMediaSourceDeviceTest {
                                   boolean seekAfterReady, boolean encryptedHls, boolean terminal, DiagnosticCase diagnostic) throws Exception {
         boolean previousLogging = com.github.catvod.crawler.DebugLogStore.isEnabled();
         String commandMarker = "vod-actor-fixture-" + UUID.randomUUID();
+        String handoffMarker = diagnostic == DiagnosticCase.RECOVERY_HANDOFF ? "recovered-" + UUID.randomUUID() : commandMarker;
         boolean mpv = kernel == com.github.aiyingshi.osc.tv.setting.PlayerSetting.MPV;
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         var network = context().getSystemService(android.net.ConnectivityManager.class);
@@ -1005,7 +1006,7 @@ public class NextEpisodeMediaSourceDeviceTest {
             var sameItemSeek = new java.util.concurrent.atomic.AtomicBoolean();
             var queueDetached = new java.util.concurrent.atomic.AtomicBoolean();
             if (python) {
-                main(() -> {
+                Runnable attachQueueObservers = () -> {
                     var view = (androidx.media3.ui.PlayerView) page.get().findViewById(com.github.aiyingshi.osc.tv.R.id.exo);
                     var nativePlayer = view.getPlayer();
                     queuePlayer.set(nativePlayer);
@@ -1035,7 +1036,8 @@ public class NextEpisodeMediaSourceDeviceTest {
                             }
                         }
                     });
-                });
+                };
+                if (diagnostic != DiagnosticCase.RECOVERY_HANDOFF) main(attachQueueObservers);
                 if (diagnostic == DiagnosticCase.TAIL_START) {
                     awaitPage(() -> queuePlayer.get() != null && queuePlayer.get().getDuration() > 0, 8_000,
                             "fixture clip must report its duration");
@@ -1046,51 +1048,41 @@ public class NextEpisodeMediaSourceDeviceTest {
                     });
                 }
                 if (diagnostic == DiagnosticCase.RECOVERY_HANDOFF) {
+                    var failedPlayer = new AtomicReference<Player>();
                     main(() -> {
                         try {
                             PlayerSetting.putAutoChange(false);
-                            var ownerMethod = com.github.aiyingshi.osc.tv.ui.activity.PlaybackActivity.class.getDeclaredMethod("player");
-                            ownerMethod.setAccessible(true);
-                            var owner = ownerMethod.invoke(page.get());
-                            var initialized = owner.getClass().getDeclaredField("initTrack");
-                            initialized.setAccessible(true);
-                            assertTrue("recovery must begin after initial track delivery", initialized.getBoolean(owner));
+                            var view = (androidx.media3.ui.PlayerView) page.get().findViewById(com.github.aiyingshi.osc.tv.R.id.exo);
+                            failedPlayer.set(view.getPlayer());
                             var error = page.get().getClass().getDeclaredMethod("onError", String.class);
                             error.setAccessible(true);
                             error.invoke(page.get(), "controlled playback timeout");
-                            assertTrue("stop must preserve the same-item track initialization", initialized.getBoolean(owner));
+                            var retry = page.get().findViewById(com.github.aiyingshi.osc.tv.R.id.errorRetry);
+                            assertTrue("local error recovery must expose its supported retry button", retry.isShown());
+                            com.github.catvod.crawler.SpiderDebug.log("exo-seek", "fixture=retry_click");
+                            assertTrue("the visible retry button must dispatch its click", retry.performClick());
                             assertEquals(0, server.nextResolutions.get());
                         } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
                     });
-                    awaitPage(() -> queuePlayer.get().getPlaybackState() == Player.STATE_IDLE, 4_000,
-                            "real page error must stop the existing player");
+                    awaitPage(() -> isPlayingPageUri(page.get(), server.currentPlaybackUrl()), 28_000,
+                            "the supported retry must restore the same episode on its replacement player");
                     main(() -> {
-                        try {
-                            var play = page.get().getClass().getDeclaredMethod("onPlay");
-                            play.setAccessible(true);
-                            play.invoke(page.get());
-                        } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+                        var view = (androidx.media3.ui.PlayerView) page.get().findViewById(com.github.aiyingshi.osc.tv.R.id.exo);
+                        assertTrue("local error recovery must replace the failed native player", failedPlayer.get() != view.getPlayer());
+                        com.github.catvod.crawler.SpiderDebug.log("exo-seek", "fixture=%s", handoffMarker);
+                        reportRecoveryPhases(debugAfter(commandMarker));
+                        assertEquals("retry must finish before successor resolution", 0, server.nextResolutions.get());
+                        attachQueueObservers.run();
                     });
-                    awaitPage(() -> isPlayingPageUri(page.get(), server.currentPlaybackUrl()), 10_000,
-                            "same-item prepare/play must recover before testing its automatic clock");
+                    checkRecoveredReadyClock(page.get(), queuePlayer.get(), server.currentPlaybackUrl());
                 }
-                if (diagnostic == DiagnosticCase.SUBTITLE_HANDOFF || diagnostic == DiagnosticCase.RECOVERY_HANDOFF) {
+                if (diagnostic == DiagnosticCase.SUBTITLE_HANDOFF) {
                     awaitPage(() -> !queuePlayer.get().getCurrentCues().cues.isEmpty(), 6_000,
                             "actual page predecessor must show embedded subtitles");
                     main(() -> {
                         assertTrue(queuePlayer.get().getCurrentTracks().containsType(C.TRACK_TYPE_TEXT));
                         queuePlayer.get().seekTo(Math.max(0, queuePlayer.get().getDuration() - 27_000));
                     });
-                }
-                if (diagnostic == DiagnosticCase.RECOVERY_HANDOFF) {
-                    awaitPage(() -> {
-                        try {
-                            var field = page.get().getClass().getDeclaredField("mHistory");
-                            field.setAccessible(true);
-                            var history = (com.github.aiyingshi.osc.tv.bean.History) field.get(page.get());
-                            return history.getPosition() >= 30_000 && isPlayingPageUri(page.get(), server.currentPlaybackUrl());
-                        } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
-                    }, 6_000, "recovered playback must resume scheduled history/preload ticks without a new track callback");
                 }
                 try {
                     awaitPage(() -> server.nextResolutions.get() != 0, 39_000,
@@ -1214,10 +1206,21 @@ public class NextEpisodeMediaSourceDeviceTest {
                 if (diagnostic == DiagnosticCase.SUBTITLE_HANDOFF || diagnostic == DiagnosticCase.RECOVERY_HANDOFF) {
                     awaitPage(() -> nextPageFrame.get() && !queuePlayer.get().getCurrentCues().cues.isEmpty(), 6_000,
                             "actual page successor must render a frame and embedded subtitle");
-                    String since = debugAfter(commandMarker);
+                    String since = debugAfter(handoffMarker);
                     assertTrue("business handoff must commit without ordinary source replacement",
                             since.contains("actor=handoff phase=source_committed"));
                     assertFalse(since.contains("phase=fallback_scope_or_disabled"));
+                    if (diagnostic == DiagnosticCase.RECOVERY_HANDOFF) main(() -> {
+                        reportRecoveryPhases(since);
+                        int draft = since.indexOf("actor=prepare phase=queue_draft_ready");
+                        int queued = since.indexOf("actor=queue phase=queued");
+                        int transition = since.indexOf("actor=queue phase=native_transition");
+                        assertTrue("recovered queue must progress from draft to admission to AUTO",
+                                draft >= 0 && queued > draft && transition > queued);
+                        var view = (androidx.media3.ui.PlayerView) page.get().findViewById(com.github.aiyingshi.osc.tv.R.id.exo);
+                        assertTrue("recovered preload and native AUTO handoff must retain one actual player", queuePlayer.get() == view.getPlayer());
+                        assertTrue("recovered successor must arrive by native AUTO transition", nativeTransition.get());
+                    });
                     System.out.println("ESP8_PAGE_HANDOFF case=" + diagnostic + " resolutions=" + server.nextResolutions.get()
                             + " successorBytes=" + server.nextMediaBytes.get() + " nativeTransition=" + nativeTransition.get()
                             + " firstFrame=" + nextPageFrame.get());
@@ -1287,6 +1290,111 @@ public class NextEpisodeMediaSourceDeviceTest {
             NextEpisodeCache.discardReady();
             sites.set(config, previousSites);
         }
+    }
+
+    private static void checkRecoveredReadyClock(com.github.aiyingshi.osc.tv.ui.activity.VideoActivity page,
+                                                 Player recovered, String uri) throws Exception {
+        var ownerMethod = com.github.aiyingshi.osc.tv.ui.activity.PlaybackActivity.class.getDeclaredMethod("player");
+        ownerMethod.setAccessible(true);
+        var owner = (com.github.aiyingshi.osc.tv.player.PlayerManager) ownerMethod.invoke(page);
+        var initialized = owner.getClass().getDeclaredField("initTrack");
+        initialized.setAccessible(true);
+        var callbackField = owner.getClass().getDeclaredField("callback");
+        callbackField.setAccessible(true);
+        var callback = callbackField.get(owner);
+        var prepares = new java.util.concurrent.atomic.AtomicInteger();
+        var trackDeliveries = new java.util.concurrent.atomic.AtomicInteger();
+        var ready = new java.util.concurrent.atomic.AtomicBoolean();
+        var clockField = page.getClass().getDeclaredField("mClock");
+        clockField.setAccessible(true);
+        var clock = (com.github.aiyingshi.osc.tv.utils.Clock) clockField.get(page);
+        var clockCallback = clock.getClass().getDeclaredField("callback");
+        clockCallback.setAccessible(true);
+        var historyField = page.getClass().getDeclaredField("mHistory");
+        historyField.setAccessible(true);
+        var history = (com.github.aiyingshi.osc.tv.bean.History) historyField.get(page);
+        var controllerMethod = com.github.aiyingshi.osc.tv.ui.activity.PlaybackActivity.class.getDeclaredMethod("controller");
+        controllerMethod.setAccessible(true);
+        var controller = (androidx.media3.session.MediaController) controllerMethod.invoke(page);
+        var ownerCheck = com.github.aiyingshi.osc.tv.ui.activity.PlaybackActivity.class.getDeclaredMethod("isOwner");
+        ownerCheck.setAccessible(true);
+        var observer = java.lang.reflect.Proxy.newProxyInstance(callback.getClass().getClassLoader(),
+                new Class<?>[]{com.github.aiyingshi.osc.tv.player.PlayerManager.Callback.class}, (proxy, method, arguments) -> {
+                    if (method.getName().equals("onPrepare")) prepares.incrementAndGet();
+                    if (method.getName().equals("onTracksChanged")) trackDeliveries.incrementAndGet();
+                    try { return method.invoke(callback, arguments); }
+                    catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+                });
+        try {
+            main(() -> {
+                try {
+                    assertTrue("same-item recovery starts after initial tracks", initialized.getBoolean(owner));
+                    assertTrue("recovery retains page ownership", (boolean) ownerCheck.invoke(page));
+                    assertTrue("clock test uses the actual recovered player", recovered == owner.getPlayer());
+                    callbackField.set(owner, observer);
+                    recovered.addListener(new Player.Listener() {
+                        @Override public void onPlaybackStateChanged(int state) {
+                            if (state == Player.STATE_READY) ready.set(true);
+                        }
+                    });
+                    clock.setCallback(null);
+                    owner.stop();
+                } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+            });
+            awaitPage(() -> recovered.getPlaybackState() == Player.STATE_IDLE
+                            && controller.getPlaybackState() == Player.STATE_IDLE, 4_000,
+                    "recovered native player must really enter IDLE");
+            main(() -> {
+                try {
+                    assertNull("clock remains cleared before same-item prepare", clockCallback.get(clock));
+                    assertTrue("native stop retains initial track delivery", initialized.getBoolean(owner));
+                    assertTrue("native stop retains page ownership", (boolean) ownerCheck.invoke(page));
+                    controller.prepare();
+                    controller.play();
+                } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+            });
+            awaitPage(() -> ready.get() && isPlayingPageUri(page, uri), 10_000,
+                    "real same-item READY must recover before testing its automatic clock");
+            awaitPage(() -> !recovered.getCurrentCues().cues.isEmpty(), 6_000,
+                    "actual recovered predecessor must show embedded subtitles");
+            var beforeTick = new java.util.concurrent.atomic.AtomicLong();
+            main(() -> {
+                beforeTick.set(history.getCreateTime());
+                assertTrue(recovered.getCurrentTracks().containsType(C.TRACK_TYPE_TEXT));
+                recovered.seekTo(Math.max(0, recovered.getDuration() - 27_000));
+            });
+            awaitPage(() -> history.getCreateTime() > beforeTick.get() && history.getPosition() >= 30_000
+                            && isPlayingPageUri(page, uri), 6_000,
+                    "recovered playback must resume scheduled history/preload ticks without a new track callback");
+            main(() -> {
+                try {
+                    assertTrue("READY restores the actual page clock callback", clockCallback.get(clock) == page);
+                    assertTrue("same-item recovery retains track initialization", initialized.getBoolean(owner));
+                    assertEquals("onPrepare must not mask READY clock recovery", 0, prepares.get());
+                    assertEquals("one-shot tracks must not mask READY clock recovery", 0, trackDeliveries.get());
+                    reportRecoveryPhases("C130_READY_CLOCK ready=" + ready.get() + " prepares=" + prepares.get()
+                            + " trackDeliveries=" + trackDeliveries.get() + " history=" + history.getPosition());
+                } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+            });
+        } finally {
+            main(() -> {
+                try { callbackField.set(owner, callback); }
+                catch (IllegalAccessException failure) { throw new AssertionError(failure); }
+            });
+        }
+    }
+
+    private static void reportRecoveryPhases(String log) {
+        StringBuilder phases = new StringBuilder();
+        for (String line : log.split("\n")) {
+            if (line.contains("fixture=") || line.contains("phase=fallback_scope_or_disabled")
+                    || line.contains("actor=queue phase=queued") || line.contains("actor=prepare phase=queue_draft_ready")
+                    || line.contains("actor=handoff phase=source_committed") || line.contains("actor=queue phase=native_transition")
+                    || line.contains("C130_READY_CLOCK")) phases.append(line).append('\n');
+        }
+        var status = new android.os.Bundle();
+        status.putString("recoveryPhases", phases.toString());
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, status);
     }
 
     private static String debugAfter(String marker) {

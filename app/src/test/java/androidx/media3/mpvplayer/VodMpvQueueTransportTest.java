@@ -14,6 +14,7 @@ import org.junit.runner.RunWith;
 import org.junit.experimental.runners.Enclosed;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.ConscryptMode;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -1297,6 +1298,7 @@ public class VodMpvQueueTransportTest {
     }
 
     @RunWith(RobolectricTestRunner.class)
+    @ConscryptMode(ConscryptMode.Mode.OFF)
     @Config(sdk = 28, manifest = Config.NONE, application = android.app.Application.class)
     public static class AndroidXmlParser {
         @Test public void androidDomParsesSafeDashAndRejectsExternalEntities() throws Exception {

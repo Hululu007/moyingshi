@@ -4,6 +4,8 @@ import static org.junit.Assert.*;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.Intent;
+import android.view.LayoutInflater;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.view.Gravity;
@@ -13,6 +15,9 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import com.github.aiyingshi.osc.tv.R;
+import com.github.aiyingshi.osc.tv.bean.Result;
+import com.github.aiyingshi.osc.tv.service.PlaybackService;
+import com.github.aiyingshi.osc.tv.ui.activity.VideoActivity;
 
 import org.junit.After;
 import org.junit.Before;
@@ -22,21 +27,25 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.ConscryptMode;
 import org.robolectric.annotation.GraphicsMode;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = 28, application = Application.class, qualifiers = "w360dp-h640dp-mdpi")
 public class AudioMiniPlayerTest {
     private final AudioMiniSession session = AudioMiniSession.INSTANCE;
     private final Songs songs = new Songs();
     private ActivityController<Activity> controller;
     private Activity activity;
-    private AudioMiniPlayer player;
+    private VideoAudioMiniPlayer player;
     private FrameLayout content;
 
     private static class Songs implements AudioMiniSession.Owner {
@@ -63,7 +72,9 @@ public class AudioMiniPlayerTest {
         activity.setTheme(R.style.Theme_App);
         controller.setup();
         content = activity.findViewById(android.R.id.content);
-        player = new AudioMiniPlayer(activity);
+        new com.github.aiyingshi.osc.tv.App();
+        com.github.catvod.Init.set(activity.getApplicationContext());
+        player = new VideoAudioMiniPlayer(activity);
         session.clear(session.owner());
         player.onResume();
     }
@@ -71,7 +82,105 @@ public class AudioMiniPlayerTest {
     @After public void tearDown() {
         player.onPause();
         session.clear(session.owner());
+        AudioMiniPlayer.deactivateForFull(null);
         controller.pause().stop().destroy();
+    }
+
+    public static class OwnershipVideoActivity extends VideoActivity {
+        PlaybackService boundService;
+        boolean owner;
+        @Override protected PlaybackService service() { return boundService; }
+        @Override protected boolean isOwner() { return owner; }
+        @Override public AudioMiniSession.Track miniTrack() {
+            return owner ? new AudioMiniSession.Track("Current song", "Artist", "", true, false, true) : null;
+        }
+        void deliver(Intent intent) { super.onNewIntent(intent); }
+    }
+
+    private static class RecordingPlaybackService extends PlaybackService {
+        int historySyncs, historyClears, shutdowns;
+        boolean keepAlive = true;
+        @Override public void syncAudioHistoryProgress(boolean force) { historySyncs++; }
+        @Override public void clearAudioHistoryRecord() { historyClears++; }
+        @Override public void setKeepAlive(boolean value) { keepAlive = value; }
+        @Override public void shutdown() { shutdowns++; }
+    }
+
+    @Test public void actualVideoOwnerRetiresLegacyActiveStateWithoutStoppingService() throws Exception {
+        OwnershipVideoActivity video = Robolectric.buildActivity(OwnershipVideoActivity.class).get();
+        RecordingPlaybackService service = new RecordingPlaybackService();
+        video.boundService = service;
+        video.owner = true;
+        activateLegacy();
+        refreshVideoMini(video);
+        assertFalse("new Video owner must retire the legacy floating-player state", AudioMiniPlayer.isActive());
+        assertEquals(1, service.historySyncs);
+        assertEquals(1, service.historyClears);
+        assertFalse(service.keepAlive);
+        assertEquals(0, service.shutdowns);
+        refreshVideoMini(video);
+        assertEquals("later metadata refreshes must not repeat the handoff", 1, service.historyClears);
+    }
+
+    @Test public void nonownerAndUnboundVideoCannotRetireLegacyState() throws Exception {
+        OwnershipVideoActivity video = Robolectric.buildActivity(OwnershipVideoActivity.class).get();
+        RecordingPlaybackService service = new RecordingPlaybackService();
+        activateLegacy();
+        video.owner = true;
+        refreshVideoMini(video);
+        assertTrue(AudioMiniPlayer.isActive());
+        video.boundService = service;
+        video.owner = false;
+        refreshVideoMini(video);
+        assertTrue(AudioMiniPlayer.isActive());
+        assertEquals(0, service.historySyncs);
+        assertEquals(0, service.historyClears);
+        assertTrue(service.keepAlive);
+        assertEquals(0, service.shutdowns);
+    }
+
+    @Test public void legacyLayoutStillContainsItsBackdropAndStatusViews() {
+        View legacy = LayoutInflater.from(activity).inflate(R.layout.view_audio_mini_player, content, false);
+        assertTrue(legacy instanceof FrameLayout);
+        assertNotNull(legacy.findViewById(R.id.audioMiniBackdrop));
+        assertNotNull(legacy.findViewById(R.id.audioMiniState));
+        assertTrue(LayoutInflater.from(activity).inflate(R.layout.view_video_audio_mini_player, content, false)
+                instanceof android.widget.LinearLayout);
+    }
+
+    @Test public void notificationReorderKeepsTheResolvedMiniSessionIntent() throws Exception {
+        OwnershipVideoActivity video = Robolectric.buildActivity(OwnershipVideoActivity.class).get();
+        video.owner = true;
+        Intent current = new Intent().putExtra("key", "current-site").putExtra("id", "resolved-id");
+        video.setIntent(current);
+        Field miniMode = VideoActivity.class.getDeclaredField("mAudioMiniMode");
+        miniMode.setAccessible(true);
+        miniMode.setBoolean(video, true);
+        Intent notification = new Intent().addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra("key", "old-site").putExtra("id", "initial-id");
+        try {
+            video.deliver(notification);
+        } catch (RuntimeException error) {
+            fail("mini notification expansion must not enter playback reset: " + error);
+        }
+        assertSame(current, video.getIntent());
+        assertEquals("current-site", video.getIntent().getStringExtra("key"));
+        assertEquals("resolved-id", video.getIntent().getStringExtra("id"));
+        Field expanding = VideoActivity.class.getDeclaredField("mAudioMiniExpanding");
+        expanding.setAccessible(true);
+        assertTrue(expanding.getBoolean(video));
+    }
+
+    private static void activateLegacy() {
+        AudioMiniPlayer.activate(new AudioMiniPlayer.State("legacy-key", "legacy-site", "line",
+                "Old song", "Artist", "", null, 0, Result.empty(), 1000, null, 0), null);
+        assertTrue(AudioMiniPlayer.isActive());
+    }
+
+    private static void refreshVideoMini(VideoActivity video) throws Exception {
+        Method refresh = VideoActivity.class.getDeclaredMethod("updateAudioMiniPlayer");
+        refresh.setAccessible(true);
+        refresh.invoke(video);
     }
 
     @Test public void realControlsFollowTrackBoundariesAndCanCloseWhilePaused() {
@@ -113,7 +222,7 @@ public class AudioMiniPlayerTest {
         View oldClose = content.findViewById(R.id.audioMiniClose);
         ActivityController<Activity> nextController = Robolectric.buildActivity(Activity.class).setup();
         Activity nextActivity = nextController.get();
-        AudioMiniPlayer nextPage = new AudioMiniPlayer(nextActivity);
+        VideoAudioMiniPlayer nextPage = new VideoAudioMiniPlayer(nextActivity);
         try {
             nextPage.onResume();
             player.onPause();
@@ -215,7 +324,7 @@ public class AudioMiniPlayerTest {
         Bitmap bitmap = Bitmap.createBitmap(panel.getWidth(), panel.getHeight(), Bitmap.Config.ARGB_8888);
         panel.draw(new Canvas(bitmap));
         int centerPixel = bitmap.getPixel(bitmap.getWidth() / 2, bitmap.getHeight() / 2);
-        assertTrue("native view rendering contains visible pixels", android.graphics.Color.alpha(centerPixel) > 0);
+        assertTrue("native view rendering contains visible pixels", (centerPixel >>> 24) > 0);
         try (FileOutputStream file = new FileOutputStream(new File(destination, name))) {
             assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, file));
         } finally {
