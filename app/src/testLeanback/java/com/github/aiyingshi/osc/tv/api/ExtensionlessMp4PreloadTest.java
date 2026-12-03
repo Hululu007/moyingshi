@@ -388,7 +388,7 @@ public class ExtensionlessMp4PreloadTest {
         String proxyOrigin = "http://127.0.0.1:5003";
         String currentProxy = proxyOrigin + "/p/task-current/index.m3u8";
         String nextProxy = proxyOrigin + "/p/task-next/index.m3u8";
-        var origin = com.fongmi.android.tv.player.exo.LocalProxyPreloadPolicy.proxyOrigin(currentProxy);
+        var origin = com.github.aiyingshi.osc.tv.player.exo.LocalProxyPreloadPolicy.proxyOrigin(currentProxy);
         assertNotNull(origin);
         long created = android.os.SystemClock.elapsedRealtime();
         String json = "{\"parse\":0,\"flag\":\"line\",\"url\":\"" + nextProxy + "\"}";
@@ -396,7 +396,7 @@ public class ExtensionlessMp4PreloadTest {
                 "line", "next", VodConfig.getCid(), site.getHeader(), VodConfig.get().getFlags(), created, json);
         var markers = SiteApi.class.getDeclaredField("LOCAL_PROXY_RAW");
         markers.setAccessible(true);
-        @SuppressWarnings("unchecked") var byCandidate = (java.util.Map<SiteApi.PreparedVodPlayer, com.fongmi.android.tv.player.exo.LocalProxyPreloadPolicy.Origin>) markers.get(null);
+        @SuppressWarnings("unchecked") var byCandidate = (java.util.Map<SiteApi.PreparedVodPlayer, com.github.aiyingshi.osc.tv.player.exo.LocalProxyPreloadPolicy.Origin>) markers.get(null);
         byCandidate.put(prepared, origin);
         var rawOnly = SiteApi.class.getDeclaredField("RAW_ONLY_PREPARED");
         rawOnly.setAccessible(true);
@@ -407,14 +407,14 @@ public class ExtensionlessMp4PreloadTest {
         try {
             var candidateResult = Result.fromJson(prepared.raw());
             assertTrue("direct raw and supplied origin agree: " + candidateResult.getRealUrl(),
-                    com.fongmi.android.tv.player.exo.LocalProxyPreloadPolicy.sameProxyOrigin(origin, candidateResult.getRealUrl()));
+                    com.github.aiyingshi.osc.tv.player.exo.LocalProxyPreloadPolicy.sameProxyOrigin(origin, candidateResult.getRealUrl()));
             var safeRaw = SiteApi.class.getDeclaredMethod("isSafeRawPreparedResult", Result.class, String.class, String.class);
             safeRaw.setAccessible(true);
             assertTrue("same-origin candidate has safe foreground raw",
                     (Boolean) safeRaw.invoke(null, candidateResult, "line", currentProxy));
             assertEquals(byCandidate.get(prepared),
-                    com.fongmi.android.tv.player.exo.LocalProxyPreloadPolicy.proxyOrigin(currentProxy));
-            assertTrue("selectable local URL matches captured origin", com.fongmi.android.tv.player.exo.LocalProxyPreloadPolicy.sameProxyOrigin(origin, candidateResult.getPlayUrl() + candidateResult.getUrl().getValues().get(0).getV()));
+                    com.github.aiyingshi.osc.tv.player.exo.LocalProxyPreloadPolicy.proxyOrigin(currentProxy));
+            assertTrue("selectable local URL matches captured origin", com.github.aiyingshi.osc.tv.player.exo.LocalProxyPreloadPolicy.sameProxyOrigin(origin, candidateResult.getPlayUrl() + candidateResult.getUrl().getValues().get(0).getV()));
             assertTrue("candidate is tied to the current proxy origin",
                     SiteApi.isPreparedLocalProxyOrigin(prepared, currentProxy));
             assertFalse("candidate cannot migrate to another helper port", SiteApi.isPreparedLocalProxyOrigin(prepared, "http://127.0.0.1:5004/p/task-current/index.m3u8"));
@@ -427,7 +427,7 @@ public class ExtensionlessMp4PreloadTest {
             String marker = "local-proxy-foreground-log-check";
             com.github.catvod.crawler.SpiderDebug.log("exo-next-episode", marker);
             var foreground = SiteApi.playerContent(site.getKey(), "line", "next",
-                    com.fongmi.android.tv.setting.PlayerSetting.EXO, prepared);
+                    com.github.aiyingshi.osc.tv.setting.PlayerSetting.EXO, prepared);
             assertEquals("raw proxy result is consumed without a second producer call", producersBeforeConsume, resolverCalls.get());
             assertEquals(nextProxy, foreground.getRealUrl());
             assertFalse(SiteApi.usesPreparedTransport(foreground));
@@ -441,6 +441,95 @@ public class ExtensionlessMp4PreloadTest {
             byCandidate.remove(prepared);
             rawOnlyCandidates.remove(prepared);
         }
+    }
+
+    @Test public void resolverOnlyTimingsMustNotShrinkTheNativeProxyQueueWarmupWindow() throws Exception {
+        var recorder = NextEpisodePreload.class.getDeclaredMethod("recordResolutionTiming",
+                com.github.aiyingshi.osc.tv.playback.vod.NextEpisodePolicy.class, boolean.class, long.class, long.class, long.class);
+        recorder.setAccessible(true);
+        var nativePolicy = new com.github.aiyingshi.osc.tv.playback.vod.NextEpisodePolicy();
+        var directPolicy = new com.github.aiyingshi.osc.tv.playback.vod.NextEpisodePolicy();
+        recorder.invoke(null, nativePolicy, true, 10_000L, 1_500L, 25_000L);
+        recorder.invoke(null, directPolicy, false, 10_000L, 1_500L, 25_000L);
+        assertTrue(nativePolicy.startedResolve(false)); assertTrue(directPolicy.startedResolve(false));
+        com.github.aiyingshi.osc.tv.playback.vod.NextEpisodePolicy.Decision nativeDecision = null, directDecision = null;
+        for (long now = 0; now <= 3_000; now += 1_000) {
+            var sample = new com.github.aiyingshi.osc.tv.playback.vod.NextEpisodePolicy.Sample(now, 100_000, 80_000,
+                    1f, 20_000, true, true, true, true, false, true);
+            nativeDecision = nativePolicy.evaluate(sample, false, -1, true, false);
+            directDecision = directPolicy.evaluate(sample, false, -1, true, false);
+        }
+        assertEquals("native period preparation has not been measured by prefix warming",
+                com.github.aiyingshi.osc.tv.playback.vod.NextEpisodePolicy.Action.REFRESH, nativeDecision.action());
+        assertEquals("ordinary direct preparation keeps its measured adaptive lead",
+                com.github.aiyingshi.osc.tv.playback.vod.NextEpisodePolicy.Action.WAIT, directDecision.action());
+    }
+
+    @Test public void queuedMedia3TrafficDoesNotRevokeTheHealthyProxyPredecessor() throws Exception {
+        site.setType(3); site.setApi("https://fixture.test/site.py");
+        var store = PlaybackAutoContextStore.process();
+        long now = android.os.SystemClock.elapsedRealtime();
+        var session = store.beginSession("p-proxyqueue-1", now);
+        store.publishPlaybackFacts(session,
+                com.github.aiyingshi.osc.tv.player.PlaybackAutoContext.Fact.forSession(
+                        com.github.aiyingshi.osc.tv.player.PlaybackAutoContext.Kernel.EXO,
+                        com.github.aiyingshi.osc.tv.player.PlaybackAutoContext.ValueSource.PLAYER_MANAGER,
+                        com.github.aiyingshi.osc.tv.player.PlaybackAutoContext.Confidence.HIGH, now),
+                com.github.aiyingshi.osc.tv.player.PlaybackAutoContext.Fact.forSession(
+                        com.github.aiyingshi.osc.tv.player.PlaybackAutoContext.DecodeMode.SOFTWARE,
+                        com.github.aiyingshi.osc.tv.player.PlaybackAutoContext.ValueSource.PLAYBACK_REQUEST,
+                        com.github.aiyingshi.osc.tv.player.PlaybackAutoContext.Confidence.HIGH, now),
+                store.snapshot().path(), now);
+        var connectivity = App.get().getSystemService(ConnectivityManager.class);
+        var caps = ShadowNetworkCapabilities.newInstance();
+        var capShadow = Shadow.<ShadowNetworkCapabilities>extract(caps);
+        capShadow.addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        capShadow.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+        Shadow.<ShadowConnectivityManager>extract(connectivity).setNetworkCapabilities(connectivity.getActiveNetwork(), caps);
+        var item = new androidx.media3.common.MediaItem.Builder().setUri("http://127.0.0.1:5003/proxy/current").build();
+        Player player = (Player) java.lang.reflect.Proxy.newProxyInstance(Player.class.getClassLoader(),
+                new Class<?>[]{Player.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getCurrentMediaItem" -> item;
+                    case "getDuration", "getBufferedPosition" -> 75_000L;
+                    case "getCurrentPosition" -> 68_000L;
+                    case "getTotalBufferedDuration" -> 7_000L;
+                    case "getPlaybackState" -> Player.STATE_READY;
+                    case "getPlaybackParameters" -> androidx.media3.common.PlaybackParameters.DEFAULT;
+                    case "isPlaying" -> true;
+                    case "isCurrentMediaItemLive", "isPlayingAd", "isLoading" -> false;
+                    default -> method.getReturnType() == boolean.class ? false : null;
+                });
+        var preload = new NextEpisodePreload();
+        Class<?> trafficType = Class.forName("com.github.aiyingshi.osc.tv.player.exo.ExoPreloadTrafficCoordinator");
+        Class<?> sourceType = Class.forName(trafficType.getName() + "$Source");
+        Object coordinator = ReflectionHelpers.callStaticMethod(trafficType, "process");
+        Object media3 = java.util.Arrays.stream(sourceType.getEnumConstants()).filter(value -> value.toString().equals("MEDIA3")).findFirst().orElseThrow();
+        var acquire = trafficType.getDeclaredMethod("acquire", com.github.aiyingshi.osc.tv.player.PlaybackAutoContext.SessionToken.class, sourceType);
+        acquire.setAccessible(true);
+        var traffic = (AutoCloseable) acquire.invoke(coordinator, session, media3);
+        try {
+            assertTrue("regression must contain a real Media3 queue traffic reservation",
+                    ReflectionHelpers.<Boolean>callInstanceMethod(traffic, "active"));
+            preload.tick(player, new NextEpisodePreload.Target("work", site.getKey(), "line", "current", "line", "next"),
+                    now, true, false, true, false);
+            assertTrue("queue traffic is not a reason to revoke a fully buffered foreground predecessor",
+                    ReflectionHelpers.<Boolean>getField(preload, "foregroundAdmitted"));
+            assertEquals("traffic arbitration must still prevent a competing background resolve", 0, resolverCalls.get());
+        } finally { traffic.close(); preload.reset(); }
+    }
+
+    @Test public void ownedProxyQueueProjectionKeepsTheRemotePreparedGuardClosed() throws Exception {
+        String current = "http://127.0.0.1:5003/proxy/current";
+        var rewritten = Result.fromJson("{\"parse\":0,\"flag\":\"line\",\"format\":\"video/mp4\",\"url\":\"http://127.0.0.1:5003/proxy/owned\"}");
+        var source = new SiteApi.PreparedVodPlayer(site, 4, site.getKey(), site.getApi(), site.getExt(), "line", "next",
+                VodConfig.getCid(), site.getHeader(), VodConfig.get().getFlags(), android.os.SystemClock.elapsedRealtime(),
+                "{\"parse\":0,\"flag\":\"line\",\"url\":\"https://example.com/next.mp4\"}");
+        var prepared = SiteApi.bindLocalProxyPrepared(source, rewritten, null, current);
+        assertNotNull(prepared);
+        var method = SiteApi.class.getMethod("prepareLocalProxyQueueResult", SiteApi.PreparedVodPlayer.class);
+        assertNull("an unowned local result cannot gain queue transport", method.invoke(null, prepared));
+        assertNull("ordinary prepared transport still rejects local raw", SiteApi.prepareExoPlaylistResult(prepared, call -> fail("no probe"), true));
+        assertFalse(SiteApi.usesPreparedTransport(rewritten));
     }
 
     @Test public void proxySourceResultIsRetainedForRegistrationNotRejectedAsPlaybackCandidate() throws Exception {
