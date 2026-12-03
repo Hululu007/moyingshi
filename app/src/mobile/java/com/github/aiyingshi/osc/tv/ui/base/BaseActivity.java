@@ -22,6 +22,7 @@ import com.github.aiyingshi.osc.tv.event.RefreshEvent;
 import com.github.aiyingshi.osc.tv.setting.Setting;
 import com.github.aiyingshi.osc.tv.theme.ThemeController;
 import com.github.aiyingshi.osc.tv.ui.audio.AudioMiniPlayer;
+import com.github.aiyingshi.osc.tv.ui.audio.VideoAudioMiniPlayer;
 import com.github.aiyingshi.osc.tv.ui.custom.CustomWallView;
 import com.github.aiyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.color.DynamicColors;
@@ -33,7 +34,6 @@ import org.greenrobot.eventbus.ThreadMode;
 
 import com.github.aiyingshi.osc.tv.ui.activity.HomeActivity;
 import com.github.aiyingshi.osc.tv.ui.activity.PlaybackActivity;
-import com.github.aiyingshi.osc.tv.ui.audio.AudioMiniPlayer;
 
 import java.lang.ref.WeakReference;
 
@@ -41,6 +41,7 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     private static WeakReference<BaseActivity> lastBrowser = new WeakReference<>(null);
     private AudioMiniPlayer audioMiniPlayer;
+    private VideoAudioMiniPlayer videoAudioMiniPlayer;
 
     protected abstract ViewBinding getBinding();
 
@@ -162,6 +163,8 @@ public abstract class BaseActivity extends AppCompatActivity {
             lastBrowser = new WeakReference<>(this);
             if (audioMiniPlayer == null) audioMiniPlayer = new AudioMiniPlayer(this);
             audioMiniPlayer.onResume();
+            if (videoAudioMiniPlayer == null) videoAudioMiniPlayer = new VideoAudioMiniPlayer(this);
+            videoAudioMiniPlayer.onResume();
         }
     }
 
@@ -175,12 +178,14 @@ public abstract class BaseActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         if (audioMiniPlayer != null) audioMiniPlayer.onPause();
+        if (videoAudioMiniPlayer != null) videoAudioMiniPlayer.onPause();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         if (audioMiniPlayer != null) audioMiniPlayer.onPause();
+        if (videoAudioMiniPlayer != null) videoAudioMiniPlayer.onPause();
         EventBus.getDefault().unregister(this);
         super.onDestroy();
     }

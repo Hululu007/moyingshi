@@ -5720,7 +5720,7 @@ private boolean runtimeSourceOnly;
         cancelKeySeek();
         Flag targetFlag = mFlagAdapter.getItemCount() == 0 ? null : getFlag();
         Episode targetEpisode = targetFlag == null || mEpisodeAdapter.getItemCount() == 0 ? null : getEpisode();
-        var prepared = targetEpisode == null || player() == null ? null : mNextEpisodePreload.takePrepared(
+        var prepared = targetEpisode == null || player() == null || isOriginSession() ? null : mNextEpisodePreload.takePrepared(
                 player().getPlayer(), getHistoryKey(), getKey(), targetFlag.getFlag(),
                 getEpisodePlayFlag(targetFlag, targetEpisode), targetEpisode.getUrl());
         if (savePrevious) saveHistory();

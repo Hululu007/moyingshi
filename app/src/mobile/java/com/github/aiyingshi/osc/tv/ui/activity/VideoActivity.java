@@ -568,7 +568,9 @@ private int mAudioBackgroundRandomNonce;
                                MediaMetadata metadata, long startPositionMs) {
         invalidateAutoDanmaku();
         mPendingPlayerResult = null;
+        String previousTrace = player() == null ? null : player().getPlaybackTraceId();
         super.startPlayer(key, result, useParse, timeout, metadata, startPositionMs);
+        if (player() != null && !TextUtils.equals(previousTrace, player().getPlaybackTraceId())) updateAudioMiniPlayer();
     }
     private History mHistory;
     private OriginHistoryPlayback mOrigin;
@@ -1725,6 +1727,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     protected void onNewIntent(Intent intent) {
+        if (mAudioMiniMode && (intent.getFlags() & Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) != 0 && miniTrack() != null) {
+            mAudioMiniExpanding = true;
+            super.onNewIntent(intent);
+            return;
+        }
         mAudioMiniExpanding = mAudioMiniMode;
         invalidateShortDramaQueue("new-intent");
         String oldKey = getKey();
@@ -10592,7 +10599,6 @@ private void checkOrientation() {
     protected void onResume() {
         if (mAudioMiniMode && !mAudioMiniExpanding) {
             super.onResume();
-        if (wasMini) updateAudioOnlyState();
             showLastBrowser();
             return;
         }
@@ -10602,6 +10608,7 @@ private void checkOrientation() {
         AudioMiniSession.INSTANCE.clear(this);
         super.onResume();
         republishPluginEpisodeContext();
+        if (wasMini) updateAudioOnlyState();
         restoreContextWall();
         if (mAudioStageVisible) restorePlaybackArtwork();
         if (mAudioStageVisible) applyAudioBackground();
@@ -12016,6 +12023,9 @@ private void onAudioMore() {
     }
 
     private void updateAudioMiniPlayer() {
+        if (service() != null && isOwner() && com.github.aiyingshi.osc.tv.ui.audio.AudioMiniPlayer.isActive()) {
+            com.github.aiyingshi.osc.tv.ui.audio.AudioMiniPlayer.deactivateForFull(service());
+        }
         AudioMiniSession.INSTANCE.changed(this);
     }
 
