@@ -574,6 +574,9 @@ startup／seek、重缓冲和稳定播放质量不得发生可重复的实质退
 
 **Recovery anchor：** 已完成只读定位和方案；生产代码未改。唯一下一步：补设备红测并采集旧包失败证据，再实现有限阶段诊断。
 
+## 上游 Silent1566 最终同步记录（C129 原文并集，2026-12-01）
+
+以下为 target 842beb951a4b4d0aeee1d24833eb34dff8971e7a 所带 E-SP8 历史/源端验证原文。上半篇保留 dev2 的既有设计与交付历史；本节不把上游设备结果当作本地 C129 验收。当前本地集成结果仅以 C129 唯一任务记录为准。
 - 22:00 旧主包 + 新测试包在5560准确红2/2：初始化异常只得到null、没有终局分类；当前loopback路径没有独立拒绝原因。包为com.fongmi.android.tv.espseekproof，与5560原com.silent.android.webhtv隔离。构建先因缺Python PATH失败（恢复现有G:/Python310，不改依赖），再修测试缺assertFalse导入；没有弱化断言。
 - 只读代理审查：真实wrapper先探测同设备外部VideoStreamProxy，再POST /player重写下一集；并非私有VodResolveBridge。现有bridge在返回前stop，不能拿它作为媒体租约。NEXT解析也可能修改共享外部helper，故本单元保留current-route限制。源码结论与实际对照见F:/temp/esp8-latest-20261129-2124/review.md；不声称解决外部代理预载。
 - 已实现有限进度码runtime/snapshot/initializing/player、同UID/lease校验与单次终局，主进程记录bind_failed/send_failed/worker_error/timeout/cancelled等固定原因；不透传异常消息。独立时间窗口和currentRouteAllowed，准入真值保持不变。
