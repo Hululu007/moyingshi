@@ -629,10 +629,12 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     @Override
     public void onNewVideoLayout(IVLCVout vlcVout, int width, int height,
                                  int visibleWidth, int visibleHeight, int sarNum, int sarDen) {
+        // F-A（v111）：只在拿到真实尺寸时写 videoSize。vout 偶尔报 0x0（v98 已见
+        // vsize=unknown），旧代码会把已知的尺寸抹回 UNKNOWN，经 onVideoSizeChanged
+        // 连 PlayerManager 的缓存一起清掉，已铺满的画面又被 setSizeFromLayout 打回
+        // 原生小画面。0x0 不写，保留上一次的已知尺寸；新片由 openCurrent 重置。
         if (width > 0 && height > 0) {
             videoSize = new VideoSize(width, height);
-        } else {
-            videoSize = VideoSize.UNKNOWN;
         }
         refreshTracks();
         invalidateState();
@@ -826,6 +828,14 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                 || playbackState == Player.STATE_ENDED || playerError != null) return;
         long length = safeLength();
         if (length > 0) cachedDurationMs = length;
+        // F-B（v111）：媒体解析慢时，启动事件串（Playing/ESAdded/surfaceCreated/
+        // onNewVideoLayout）跑完后尺寸仍未知，之后再没人重读尺寸——宽银幕片就一直
+        // 以原生尺寸小画面播（v110 时好时坏）。每秒刷新时补读一次 track 尺寸，
+        // 读到就经下面的 invalidateState() 传出去铺满。只读操作（读已解析的轨道
+        // 列表，不重新解析、不走网络）；尺寸一旦已知就不再读。
+        if (videoSize == null || videoSize.width <= 0 || videoSize.height <= 0) {
+            readMediaTrackVideoSize();
+        }
         invalidateState();
         startStateRefresh();
     }
