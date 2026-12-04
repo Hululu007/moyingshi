@@ -9,8 +9,8 @@
 - 授权：用户在已给出的候选顺序后请求“下一步”，本轮仅执行第二项提示开关，不进入历史页焦点或其它 PR 功能。
 - 基线：`feat/adblock-notice-toggle` 从 `dev1@c66c14d3c5fdbe90f4d5cd88406d10cc72728da3` 创建；二维码独立提交 `aabc9dd05913e5923ea0d7097f3135ff40aa7a17` 仍在 `feat/qr-render-and-manage-qr`，本分支不包含它。
 - 保护：`.scratch-goal/`、`ProxyChunkedResponsePolicy.java`、`ProxyChunkedResponsePolicyTest.java` 及 guard 展开的 373 个初始脏路径；扩入本记录与总索引时，仅接纳本轮已产生的 11 个已知生产差异，原保护指纹一致。
-- 状态：生产与测试差异已由 Lead 独立审查；双端编译及 54 项定向测试通过。本节随实现原子提交，恢复标签为 `recovery/ADBLOCK-NOTICE-583/*`；未合入 dev1、未推送。
-- 下一动作：需要集成时将本原子提交纳入目标分支；二维码仍是独立提交，不自动捆绑。
+- 状态：已合入本地 dev1 的 PR #583 选定功能 merge；双端编译及 54 项独立定向测试通过。本节源分支提交/tag 保留；dev1 集成提交 bbfa4affc75a7062f93a345609f3b5df5325851a；恢复标签 recovery/C-PR583-DEV1-INTEGRATION/20261204193900-bbfa4affc75a；未推送。
+- 下一动作：无；可选后续为用户设备体验已合入开关。
 
 ### 来源与取舍
 
