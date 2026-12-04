@@ -18,6 +18,7 @@ import com.github.aiyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.aiyingshi.osc.tv.ui.base.BaseFragment;
 import com.github.aiyingshi.osc.tv.ui.dialog.LightDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.TmdbSourceDialog;
+import com.github.aiyingshi.osc.tv.ui.dialog.MetadataFieldRulesDialog;
 
 public class SettingTmdbFragment extends BaseFragment {
 
@@ -47,6 +48,7 @@ public class SettingTmdbFragment extends BaseFragment {
         mBinding.metadataEnabled.setOnClickListener(this::setMetadataEnabled);
         mBinding.metadataDouban.setOnClickListener(this::setMetadataDouban);
         mBinding.metadataBangumi.setOnClickListener(this::setMetadataBangumi);
+        mBinding.metadataFieldRules.setOnClickListener(v -> MetadataFieldRulesDialog.show(requireActivity()));
         mBinding.tmdbSource.setOnClickListener(this::setTmdbSource);
         mBinding.tmdbMatchMode.setOnClickListener(this::setTmdbMatchMode);
         mBinding.historyAggregation.setOnClickListener(this::setHistoryAggregation);
