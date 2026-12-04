@@ -250,7 +250,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
                 R.string.setting_detail_page, R.string.setting_detail_sub, ROW_DETAIL, () -> getRoot().change(11));
         addDivider(account);
         addRow(account, inflater, R.drawable.ic_setting_account, R.drawable.shape_setting_circle_blue,
-                R.string.setting_tmdb, R.string.setting_tmdb_sub, ROW_ACCOUNT, () -> getRoot().change(7));
+                R.string.setting_metadata, R.string.setting_metadata_sub, ROW_ACCOUNT, () -> getRoot().change(7));
         addDivider(account);
         addRow(account, inflater, R.drawable.ic_setting_personal, R.drawable.shape_setting_circle_green,
                 R.string.setting_personal, R.string.setting_personal_sub, ROW_PERSONAL, () -> getRoot().change(5));

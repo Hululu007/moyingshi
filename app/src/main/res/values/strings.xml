@@ -3378,6 +3378,7 @@
     <string name="setting_appearance_sub">Theme, theme color, language</string>
     <string name="setting_player_sub">Gestures, danmaku, speed, subtitles, short-drama preload</string>
     <string name="setting_tmdb_sub">Data source, detail page, match mode</string>
+    <string name="setting_metadata_sub">Online providers, TMDB source, match mode</string>
     <string name="setting_danmaku_sub">Danmaku switch, sources, auto-load</string>
     <string name="setting_subtitle_sub">Subtitle language, auto-match, subtitle sites</string>
     <string name="setting_enhance_sub">Lab, plugins, sync, site health</string>

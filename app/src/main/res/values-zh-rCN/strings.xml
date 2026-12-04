@@ -3370,6 +3370,7 @@
     <string name="setting_appearance_sub">深浅色、主题色彩、语言</string>
     <string name="setting_player_sub">手势、弹幕、倍速、字幕、短剧预载</string>
     <string name="setting_tmdb_sub">数据源、详情页、匹配模式</string>
+    <string name="setting_metadata_sub">在线元数据、TMDB 数据源、匹配模式</string>
     <string name="setting_danmaku_sub">弹幕开关、弹幕源、自动加载</string>
     <string name="setting_subtitle_sub">字幕语言、自动匹配、字幕站</string>
     <string name="setting_enhance_sub">实验室、插件、同步、站点健康</string>
