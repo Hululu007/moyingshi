@@ -262,7 +262,7 @@ public class TmdbEpisodeManualMatchDeviceTest {
         waitFor("501–600");click("501–600");waitFor("Long episode 501");
         capture("long-season-range-after","Long episode 501");
         click(label(R.string.tmdb_episode_picker_current));waitFor("Long episode 412");
-        if(com.fongmi.android.tv.utils.Util.isLeanback())return;
+        if(com.github.aiyingshi.osc.tv.utils.Util.isLeanback())return;
         android.view.View decor=dialog.getWindow().getDecorView();
         InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
             androidx.core.view.WindowInsetsCompat insets=androidx.core.view.ViewCompat.getRootWindowInsets(decor);
@@ -293,7 +293,7 @@ public class TmdbEpisodeManualMatchDeviceTest {
         frames(decor);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
             android.widget.ListView list=(android.widget.ListView)pickerView(android.widget.ListView.class,decor);
-            assertTrue("IME must leave at least one selectable row",list.getHeight()>=com.fongmi.android.tv.utils.ResUtil.dp2px(48));
+            assertTrue("IME must leave at least one selectable row",list.getHeight()>=com.github.aiyingshi.osc.tv.utils.ResUtil.dp2px(48));
             assertNotNull(list.getChildAt(0));assertTrue(list.getChildAt(0).isShown());
             android.graphics.Rect frame=new android.graphics.Rect();decor.getWindowVisibleDisplayFrame(frame);
             android.graphics.Rect cancel=new android.graphics.Rect();assertTrue(dialog.getButton(-2).getGlobalVisibleRect(cancel));assertTrue(frame.contains(cancel));
@@ -309,7 +309,7 @@ public class TmdbEpisodeManualMatchDeviceTest {
     private void assertPickerViewport(android.view.View decor,String reason) {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
             android.widget.ListView list=(android.widget.ListView)pickerView(android.widget.ListView.class,decor);
-            assertTrue(reason+": selectable row",list.getHeight()>=com.fongmi.android.tv.utils.ResUtil.dp2px(48));
+            assertTrue(reason+": selectable row",list.getHeight()>=com.github.aiyingshi.osc.tv.utils.ResUtil.dp2px(48));
             assertNotNull(list.getChildAt(0));assertTrue(list.getChildAt(0).isShown());
             android.graphics.Rect frame=new android.graphics.Rect();decor.getWindowVisibleDisplayFrame(frame);
             android.graphics.Rect cancel=new android.graphics.Rect();assertTrue(pickerDialogButtonVisible(cancel));assertTrue(frame.contains(cancel));

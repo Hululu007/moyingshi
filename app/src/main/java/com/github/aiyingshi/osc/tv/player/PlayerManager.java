@@ -577,6 +577,9 @@ public class PlayerManager implements ParseCallback {
                                       @Nullable androidx.media3.mpvplayer.VodMpvQueueTransport transport,
                                       @Nullable androidx.media3.mpvplayer.MpvPlayer.VodQueueListener mpvListener) {
         if (spec == null || engine == null || result == null || mediaId == null) return null;
+        // Item-owned recovery needs normal prepare to restore the next item’s engine config.
+        if (engine instanceof MpvPlayerEngine
+                && (mpvSoftwareFallback.ownsSoftwareMode() || mpvVulkanOpenGlFallbackForItem)) return null;
         PlaySpec next = PlaySpec.from(result, spec.getKey(), metadata);
         next.setHeaders(new java.util.HashMap<>(next.getHeaders()));
         next.checkUa();
@@ -593,6 +596,7 @@ public class PlayerManager implements ParseCallback {
         boolean committed = engine instanceof com.github.aiyingshi.osc.tv.player.engine.MpvPlayerEngine mpv ? mpv.commitProtectedVod(next, mediaId)
                 : engine.commitVodPlaylistItem(next, mediaId);
         if (!committed) return false;
+        if (engine instanceof MpvPlayerEngine) mpvSoftwareFallback.beginItem();
         spec = next;
         bindPlaybackTrace();
         initTrack = false;

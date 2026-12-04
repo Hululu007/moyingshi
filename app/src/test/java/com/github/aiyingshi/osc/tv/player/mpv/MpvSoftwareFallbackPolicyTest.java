@@ -6,7 +6,75 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+@org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner.class)
+@org.robolectric.annotation.Config(sdk = 28, application = MpvSoftwareFallbackPolicyTest.TestApp.class)
 public final class MpvSoftwareFallbackPolicyTest {
+    public static class TestApp extends com.github.aiyingshi.osc.tv.App {
+        @Override public void onCreate() { com.github.catvod.Init.set(this); }
+    }
+
+    @Test public void automaticSoftwareRecoveryRefusesPreparedSuccessorWithStaleDecoder() throws Exception {
+        MpvSoftwareFallbackPolicy policy = new MpvSoftwareFallbackPolicy();
+        assertTrue(policy.claim());
+        assertEquals(null, appendSuccessor(policy, false));
+        assertTrue(policy.restoreHardwareForNewItem());
+        policy.beginItem();
+        assertTrue(appendSuccessor(policy, false) != null);
+        assertTrue(policy.claim());
+    }
+
+    @Test public void manualSoftwareChoiceRetainsPreparedSuccessorSupport() throws Exception {
+        MpvSoftwareFallbackPolicy policy = new MpvSoftwareFallbackPolicy();
+        assertTrue(policy.claim());
+        policy.manualSelection();
+        assertTrue(appendSuccessor(policy, false) != null);
+        assertFalse(policy.restoreHardwareForNewItem());
+    }
+
+    @Test public void itemOwnedVulkanFallbackRefusesPreparedSuccessorWithStaleRenderer() throws Exception {
+        assertEquals(null, appendSuccessor(new MpvSoftwareFallbackPolicy(), true));
+    }
+
+    private static com.github.aiyingshi.osc.tv.player.engine.PlaySpec appendSuccessor(
+            MpvSoftwareFallbackPolicy policy, boolean vulkanFallback) throws Exception {
+        var manager = bare(com.github.aiyingshi.osc.tv.player.PlayerManager.class);
+        set(manager, "engine", bare(QueueEngine.class));
+        set(manager, "mpvSoftwareFallback", policy);
+        set(manager, "mpvVulkanOpenGlFallbackForItem", vulkanFallback);
+        set(manager, "playbackTrace", new com.github.aiyingshi.osc.tv.player.PlaybackTrace());
+        set(manager, "spec", com.github.aiyingshi.osc.tv.player.engine.PlaySpec.from("site",
+                "https://example.test/current.mp4", java.util.Map.of(), androidx.media3.common.MediaMetadata.EMPTY));
+        var result = new com.github.aiyingshi.osc.tv.bean.Result();
+        result.setUrl("https://example.test/next.mp4");
+        var transport = bare(androidx.media3.mpvplayer.VodMpvQueueTransport.class);
+        var listener = new androidx.media3.mpvplayer.MpvPlayer.VodQueueListener() {
+            @Override public void onTransition(String id, long position, long duration) { }
+            @Override public void onRefused(String id, boolean ended) { }
+        };
+        return manager.appendPreparedVod(result, "next", androidx.media3.common.MediaMetadata.EMPTY, transport, listener);
+    }
+
+    public static class QueueEngine extends com.github.aiyingshi.osc.tv.player.engine.MpvPlayerEngine {
+        private QueueEngine() { super(SOFT, false, null, null); }
+        @Override public boolean appendProtectedVod(com.github.aiyingshi.osc.tv.player.engine.PlaySpec next,
+                String id, String uri, AutoCloseable lease, androidx.media3.mpvplayer.MpvPlayer.VodQueueListener listener) {
+            return true;
+        }
+    }
+
+    private static <T> T bare(Class<T> type) throws Exception {
+        Class<?> unsafeType = Class.forName("sun.misc.Unsafe");
+        var field = unsafeType.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        return type.cast(unsafeType.getMethod("allocateInstance", Class.class).invoke(field.get(null), type));
+    }
+
+    private static void set(Object target, String name, Object value) throws Exception {
+        var field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(target, value);
+    }
     @Test public void failedSoftwareRetryDoesNotPermitAnotherAttemptUntilNewItem() {
         MpvSoftwareFallbackPolicy policy = new MpvSoftwareFallbackPolicy();
         assertTrue(policy.claim());

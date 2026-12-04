@@ -9,6 +9,10 @@ public final class MpvSoftwareFallbackPolicy {
         attempted = false;
     }
 
+    public boolean ownsSoftwareMode() {
+        return ownsSoftwareMode;
+    }
+
     public boolean restoreHardwareForNewItem() {
         boolean restore = ownsSoftwareMode;
         ownsSoftwareMode = false;

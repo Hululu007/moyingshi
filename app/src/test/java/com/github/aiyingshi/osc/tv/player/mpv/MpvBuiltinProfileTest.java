@@ -13,6 +13,7 @@ import com.github.catvod.Init;
 import com.github.catvod.utils.Prefers;
 import java.nio.file.Files;
 
+@org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = MpvBuiltinProfileTest.TestApp.class)
 
