@@ -4901,6 +4901,8 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 && !"yes".equals(config.extraOptions().get("android-dovi-fel"))
                 && !"no".equals(config.extraOptions().get("hwdec-software-fallback"))
                 && !isSoftwareMode();
+    }
+
     private void applyPausedForCache(boolean pausedForCache) {
         loading = pausedForCache;
         playbackState = MpvPlaybackState.resolveAfterCachePoll(playbackState, fileLoaded, playbackRestarted, stopping, pausedForCache);

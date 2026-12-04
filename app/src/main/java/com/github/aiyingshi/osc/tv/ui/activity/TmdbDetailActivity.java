@@ -5273,6 +5273,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if(prepareManualEpisodeSession() && manualEpisodeSession.showMenu(episode,()->selectInlineEpisode(episode),
                 ()->showTmdbEpisodeDetail(episode,number,episode.getTmdbEpisode()!=null?episode.getTmdbEpisode():metadata,recycler)))return;
         showTmdbEpisodeDetail(episode,number,metadata,recycler);
+    }
 
     /** 选集行下载按钮：仅下载开关打开且有选集时显示（排序图标左边）。 */
     private void refreshDownloadButton() {
