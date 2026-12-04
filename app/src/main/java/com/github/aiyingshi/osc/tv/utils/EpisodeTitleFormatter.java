@@ -1,7 +1,7 @@
 package com.github.aiyingshi.osc.tv.utils;
 
-import com.fongmi.android.tv.playback.vod.EpisodeLabel;
-import com.fongmi.android.tv.playback.vod.EpisodeLabelParser;
+import com.github.aiyingshi.osc.tv.playback.vod.EpisodeLabel;
+import com.github.aiyingshi.osc.tv.playback.vod.EpisodeLabelParser;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;

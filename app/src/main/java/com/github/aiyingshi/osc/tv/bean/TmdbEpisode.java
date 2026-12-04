@@ -2,7 +2,7 @@ package com.github.aiyingshi.osc.tv.bean;
 
 import android.text.TextUtils;
 
-import com.fongmi.android.tv.utils.EpisodeTitleFormatter;
+import com.github.aiyingshi.osc.tv.utils.EpisodeTitleFormatter;
 
 public class TmdbEpisode {
 
