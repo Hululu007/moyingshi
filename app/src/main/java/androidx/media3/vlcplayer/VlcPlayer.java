@@ -5,6 +5,7 @@ import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -117,6 +118,13 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     private boolean newlyRenderedFirstFrame;
     private boolean renderedFirstFrameSeen;
     private volatile boolean released;
+
+    // 尺寸诊断（v113 临时，只记日志）：《男左女右》在 VLC 下仍是原生小窗，同一条流
+    // 切 EXO 能读出分辨率，说明尺寸在 VLC 侧丢了。起播后 60 秒内记 onNewVideoLayout
+    // 每次参数、Media 轨道数与各视频轨宽高、videoSize 变化，区分“回调从不触发”
+    // 与“只报 0x0”。不改尺寸逻辑、不动 F1/F-B/F-A。
+    private static final long SIZE_DIAG_WINDOW_MS = 60_000;
+    private long sizeDiagStartMs;
 
     // VLC 画面落点只在 attachViews 时按当前 surface 尺寸算一次，surface 之后改尺寸
     // （进/出全屏、切画面比例）它不跟着重算，画面就一直停在起播时的小窗口里——
@@ -245,6 +253,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         cachedPositionMs = Math.max(0, startPositionMs == C.TIME_UNSET ? 0 : startPositionMs);
         cachedDurationMs = C.TIME_UNSET;
         videoSize = VideoSize.UNKNOWN;
+        sizeDiagStartMs = 0;
         newlyRenderedFirstFrame = false;
         renderedFirstFrameSeen = false;
         currentPlayableUrl = null;
@@ -481,7 +490,16 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
     protected ListenableFuture<?> handleClearVideoOutput(@Nullable Object videoOutput) {
         if (videoOutput == null || videoOutput == this.videoOutput) {
             this.videoOutput = null;
-            detachVideoOutput();
+            // 切核 ANR（v112）：release() 已把 native stop + detach 交给 STOP_EXECUTOR
+            // 在后台串行跑（v90），主线程这里再调 detachViews() 会与后台 stop 在同一
+            // 个 MediaPlayer/vout 上互相等，主线程钉死 5 秒以上随后闪退。release 的
+            // 后台任务本来就会在 stop 完成后 detach（见 handleRelease），已 release
+            // 时这里只清字段、跳过主线程这次 detach；未 release 时（正常清 surface）
+            // 仍走原来的同步 detach。两条切核路径（switchPlayer 结果/手动）都先
+            // release 再 onPlayerRebuild→setPlayer(null)，都盖住；rebuildPlayer 同理。
+            if (!released) {
+                detachVideoOutput();
+            }
         }
         return Futures.immediateVoidFuture();
     }
@@ -541,6 +559,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
             }
             case MediaPlayer.Event.Playing:
                 prepared = true;
+                if (sizeDiagStartMs == 0) sizeDiagStartMs = SystemClock.elapsedRealtime();
                 playbackState = Player.STATE_READY;
                 loading = false;
                 playerError = null;
@@ -633,8 +652,15 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
         // vsize=unknown），旧代码会把已知的尺寸抹回 UNKNOWN，经 onVideoSizeChanged
         // 连 PlayerManager 的缓存一起清掉，已铺满的画面又被 setSizeFromLayout 打回
         // 原生小画面。0x0 不写，保留上一次的已知尺寸；新片由 openCurrent 重置。
+        VideoSize beforeSize = videoSize;
         if (width > 0 && height > 0) {
             videoSize = new VideoSize(width, height);
+        }
+        // 尺寸诊断（v113 临时，只记日志）：记每次回调参数与 videoSize 变化。
+        if (isSizeDiagWindow()) {
+            SpiderDebug.log(TAG, "size-diag layout w=%d h=%d vis=%dx%d sar=%d/%d videoSize=%s->%s",
+                    width, height, visibleWidth, visibleHeight, sarNum, sarDen,
+                    formatVideoSize(beforeSize), formatVideoSize(videoSize));
         }
         refreshTracks();
         invalidateState();
@@ -995,6 +1021,7 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
             IMedia media = mediaPlayer.getMedia();
             if (media == null) return;
             int count = media.getTrackCount();
+            VideoSize beforeSize = videoSize;
             for (int i = 0; i < count; i++) {
                 IMedia.Track track = media.getTrack(i);
                 if (track instanceof IMedia.VideoTrack videoTrack) {
@@ -1008,12 +1035,53 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                             && (videoSize == null || videoSize.width <= 0 || videoSize.height <= 0)) {
                         videoSize = new VideoSize(videoTrack.width, videoTrack.height);
                     }
+                    // 尺寸诊断（v113 临时，只记日志）：记轨道数与各视频轨宽高、
+                    // 以及 videoSize 变化，区分“轨道里没有尺寸”与“有尺寸但没填进去”。
+                    // 填尺寸的逻辑与 return 位置与原来完全一致，只多记一行日志。
+                    if (isSizeDiagWindow()) {
+                        SpiderDebug.log(TAG, "size-diag mtrack count=%d videoTracks=[%s] videoSize=%s->%s",
+                                count, summarizeMediaVideoTracks(media, count),
+                                formatVideoSize(beforeSize), formatVideoSize(videoSize));
+                    }
                     return;
                 }
+            }
+            // 尺寸诊断（v113 临时，只记日志）：有轨道但无视频轨，或 0 条轨道。
+            if (isSizeDiagWindow()) {
+                SpiderDebug.log(TAG, "size-diag mtrack count=%d videoTracks=[] videoSize=%s",
+                        count, formatVideoSize(videoSize));
             }
         } catch (Throwable e) {
             SpiderDebug.log(TAG, "media track video size read failed errorType=%s", e.getClass().getSimpleName());
         }
+    }
+
+    /** 尺寸诊断（v113 临时，只读）：汇总全部视频轨宽高，如 "1920x1080,1280x720"。 */
+    private String summarizeMediaVideoTracks(IMedia media, int count) {
+        StringBuilder summary = new StringBuilder();
+        try {
+            for (int i = 0; i < count; i++) {
+                IMedia.Track track = media.getTrack(i);
+                if (track instanceof IMedia.VideoTrack videoTrack) {
+                    if (summary.length() > 0) summary.append(',');
+                    summary.append(videoTrack.width).append('x').append(videoTrack.height);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return summary.toString();
+    }
+
+    /** 尺寸诊断窗口：起播后 60 秒内；未起播时也记（layout 回调可能先于 Playing 到）。 */
+    private boolean isSizeDiagWindow() {
+        if (released) return false;
+        if (sizeDiagStartMs == 0) return true;
+        return SystemClock.elapsedRealtime() - sizeDiagStartMs <= SIZE_DIAG_WINDOW_MS;
+    }
+
+    private static String formatVideoSize(VideoSize size) {
+        if (size == null) return "null";
+        return size.width + "x" + size.height;
     }
 
     private static boolean hasTrackId(MediaPlayer.TrackDescription[] descriptions, int id) {
