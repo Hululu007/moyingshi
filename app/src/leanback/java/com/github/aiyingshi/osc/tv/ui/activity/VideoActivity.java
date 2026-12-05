@@ -3512,14 +3512,25 @@ private boolean runtimeSourceOnly;
     }
 
     private void setText(Vod item) {
-        mBinding.content.setTag(item.getContent());
-        setDetailLyrics(item.getContent());
-        setText(mBinding.year, R.string.detail_year, item.getYear());
-        setText(mBinding.area, R.string.detail_area, item.getArea());
-        setText(mBinding.type, R.string.detail_type, item.getTypeName());
+        setText(item, false);
+    }
+
+    private void setText(Vod item, boolean partial) {
+        if (!partial || !item.getContent().isEmpty()) mBinding.content.setTag(item.getContent());
+        if (!partial) setDetailLyrics(item.getContent());
+        else {
+            String lyrics = getTimedLyrics(item.getContent());
+            if (!TextUtils.isEmpty(lyrics)) {
+                mDetailLyrics = lyrics;
+                if (!isAudioQueueEpisode(getPlaybackEpisode())) mInlineLyrics = lyrics;
+            }
+        }
+        if (!partial || !item.getYear().isEmpty()) setText(mBinding.year, R.string.detail_year, item.getYear());
+        if (!partial || !item.getArea().isEmpty()) setText(mBinding.area, R.string.detail_area, item.getArea());
+        if (!partial || !item.getTypeName().isEmpty()) setText(mBinding.type, R.string.detail_type, item.getTypeName());
         setText(mBinding.site, R.string.detail_site, getSite().getDisplayName());
-        setText(mBinding.director, R.string.detail_director, item.getDirector());
-        setText(mBinding.actor, R.string.detail_actor, item.getActor());
+        if (!partial || !item.getDirector().isEmpty()) setText(mBinding.director, R.string.detail_director, item.getDirector());
+        if (!partial || !item.getActor().isEmpty()) setText(mBinding.actor, R.string.detail_actor, item.getActor());
         setText(mBinding.remark, 0, item.getRemarks());
         // TMDB 模式下简介区由 applyTmdbDetailFields() 按富集结果接管，此处只喂影视原生，
         // 否则站源简介会先上屏、TMDB 到达后再换一次，产生用户可见的文本闪动。
@@ -3756,6 +3767,7 @@ private boolean runtimeSourceOnly;
             return;
         }
         mAppliedPlayerResult = result;
+        com.github.aiyingshi.osc.tv.playback.vod.VodPlaybackController.applyPlaybackDetails(result, this::updatePlaybackDetails);
         mQualityAdapter.addAll(result);
         mQualityAdapter.setPosition(mQualityAdapter.getPosition());
         setUseParse(result.shouldUseParse());
@@ -6872,11 +6884,22 @@ private boolean runtimeSourceOnly;
         mBinding.following.setText(followed ? R.string.following_added : R.string.following_add);
     }
 
+    private void updatePlaybackDetails(Vod item) {
+        if (mHistory != null) updateVod(item, true);
+    }
+
     private void updateVod(Vod item) {
-        mSourceEpisodeSeasonCache.clear();
-        mVod = item;
-        boolean id = !item.getId().isEmpty();
-        boolean pic = !item.getPic().isEmpty();
+        updateVod(item, false);
+    }
+
+    private void updateVod(Vod item, boolean partial) {
+        // 部分更新只合并不改变身份的详情字段：不替换当前详情载体 mVod、不碰 id/历史 key。
+        if (!partial) {
+            mSourceEpisodeSeasonCache.clear();
+            mVod = item;
+        }
+        boolean id = !partial && !item.getId().isEmpty();
+        boolean pic = !item.getPic().isEmpty() && (!partial || !shouldKeepPushArtwork());
         boolean name = !item.getName().isEmpty();
         boolean keyChanged = false;
         if (id) {
@@ -6909,7 +6932,7 @@ private boolean runtimeSourceOnly;
         if (id) updateNavigationKey();
         if (name) setPartAdapter();
         PlaybackEventCollector.get().updateHistory(mHistory);
-        setText(item);
+        setText(item, partial);
         if (shouldUseTmdbLayout()) suppressTmdbNativeTextFields();
     }
 
