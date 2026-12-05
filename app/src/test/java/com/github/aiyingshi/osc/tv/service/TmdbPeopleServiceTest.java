@@ -1,6 +1,6 @@
-package com.fongmi.android.tv.service;
+package com.github.aiyingshi.osc.tv.service;
 
-import com.fongmi.android.tv.bean.TmdbConfig;
+import com.github.aiyingshi.osc.tv.bean.TmdbConfig;
 import com.google.gson.JsonObject;
 import org.junit.After;
 import org.junit.Test;

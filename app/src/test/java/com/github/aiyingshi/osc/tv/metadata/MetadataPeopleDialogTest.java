@@ -97,4 +97,35 @@ public class MetadataPeopleDialogTest {
         assertNull(call(s, "data"));
         assertTrue(begin(s) > 0);
     }
+
+    private Object attribution(Object state) throws Exception {
+        Method method = Class.forName("com.github.aiyingshi.osc.tv.ui.dialog.MetadataPeopleDialog")
+                .getDeclaredMethod("attribution", state.getClass());
+        method.setAccessible(true);
+        return method.invoke(null, state);
+    }
+    @Test public void attributionTracksOnlyCurrentBiographyAndClearsOnSwitch() throws Exception {
+        var ref = new com.github.aiyingshi.osc.tv.metadata.MetadataPeople.Ref(
+                com.github.aiyingshi.osc.tv.metadata.DetailMetadata.Source.TMDB, "31",
+                com.github.aiyingshi.osc.tv.metadata.MetadataPeople.EntityKind.PERSON);
+        var credit = new com.github.aiyingshi.osc.tv.metadata.MetadataPeople.BiographyAttribution("Wikipedia", "en",
+                "https://en.wikipedia.org/wiki/Tom_Hanks", "https://creativecommons.org/licenses/by-sa/4.0/", true);
+        var value = new com.github.aiyingshi.osc.tv.metadata.MetadataPeople.Person(ref, "Tom", "Biography", List.of(), "", credit);
+        Object state = state();
+        call(state, "select", "biography");
+        long token = begin(state);
+        call(state, "complete", token, value, false);
+        assertEquals(credit, attribution(state));
+        call(state, "select", "photos");
+        assertNull(attribution(state));
+        call(state, "select", "biography");
+        assertEquals(credit, attribution(state));
+        call(state, "reset", "biography");
+        assertNull(attribution(state));
+        assertFalse((boolean) call(state, "complete", token, value, false));
+        call(state, "complete", begin(state), new com.github.aiyingshi.osc.tv.metadata.MetadataPeople.Person(ref, "Tom", "Original", List.of(), ""), false);
+        assertNull(attribution(state));
+        call(state, "close");
+        assertNull(attribution(state));
+    }
 }

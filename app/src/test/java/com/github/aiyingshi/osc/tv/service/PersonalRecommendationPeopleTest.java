@@ -1,7 +1,7 @@
-package com.fongmi.android.tv.service;
+package com.github.aiyingshi.osc.tv.service;
 
-import com.fongmi.android.tv.bean.TmdbConfig;
-import com.fongmi.android.tv.metadata.MetadataComments.Kind;
+import com.github.aiyingshi.osc.tv.bean.TmdbConfig;
+import com.github.aiyingshi.osc.tv.metadata.MetadataComments.Kind;
 import org.junit.Test;
 import java.io.File;
 import java.io.IOException;

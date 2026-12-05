@@ -247,6 +247,8 @@ import com.github.aiyingshi.osc.tv.metadata.MetadataAccess;
 import com.github.aiyingshi.osc.tv.metadata.provider.TmdbMetadataProvider;
 import com.github.aiyingshi.osc.tv.ui.helper.DetailMetadataSession;
 import com.github.aiyingshi.osc.tv.ui.dialog.MetadataGalleryDialog;
+import com.github.aiyingshi.osc.tv.metadata.MetadataFieldRules;
+import com.github.aiyingshi.osc.tv.metadata.MetadataPreferences;
 import com.google.android.flexbox.FlexboxLayout;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -4216,6 +4218,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         DetailMetadata.Query query = rawMetadataQuery != null ? rawMetadataQuery : MetadataAccess.query(vod);
         DetailMetadata tmdb = bundle != null ? TmdbMetadataProvider.fromBundle(bundle) : null;
         metadataSession.bind(resource, query, raw, tmdb);
+        if (bundle != null) updateMetadataSessionTmdb(bundle);
         updateMetadataCommentsActions();
     }
 
@@ -4224,7 +4227,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         DetailMetadata tmdb = bundle != null
                 ? TmdbMetadataProvider.fromTmdb(bundle.item(), bundle.detail(), new ArrayList<>(detailCastItems), new ArrayList<>(creatorItems))
                 : null;
-        metadataSession.updateTmdb(tmdb);
+        metadataSession.updateTmdb(tmdb, bundle == null ? null : bundle.item(), bundle == null ? null : bundle.detail());
     }
 
     private void applyMetadataOverlay(DetailMetadata overlay) {
@@ -4260,28 +4263,31 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         List<String> overridden = new ArrayList<>();
         if (metadataOverlay != null) {
             for (DetailMetadata.Rating rating : metadataOverlay.ratings()) {
-                if (rating.source() == DetailMetadata.Source.TMDB) overridden.add("TMDB");
-                else if (rating.source() == DetailMetadata.Source.DOUBAN) overridden.add("豆瓣");
-                else if (rating.source() == DetailMetadata.Source.BANGUMI) overridden.add("Bangumi");
+                if (rating.source() == DetailMetadata.RatingSource.TMDB) overridden.add("TMDB");
+                else if (rating.source() == DetailMetadata.RatingSource.DOUBAN) overridden.add("豆瓣");
+                else if (rating.source() == DetailMetadata.RatingSource.BANGUMI) overridden.add("Bangumi");
+                else if (rating.source() == DetailMetadata.RatingSource.IMDB) overridden.add("IMDB");
             }
         }
         for (int i = 0; i < binding.ratingsContainer.getChildCount(); i++) {
             View chip = binding.ratingsContainer.getChildAt(i);
             if (!(chip.getTag() instanceof RatingChipTag tag) || tag.platform().startsWith("metadata:")) continue;
-            chip.setVisibility(overridden.contains(tag.platform()) ? View.GONE : View.VISIBLE);
+            chip.setVisibility((overridden.contains(tag.platform()) || ("IMDB".equals(tag.platform()) && !showImdbRating())) ? View.GONE : View.VISIBLE);
         }
     }
 
-    private String ratingSourceLabel(DetailMetadata.Source source) {
-        if (source == DetailMetadata.Source.TMDB) return "TMDB";
-        if (source == DetailMetadata.Source.DOUBAN) return getString(R.string.metadata_match_source_douban);
-        if (source == DetailMetadata.Source.BANGUMI) return getString(R.string.metadata_match_source_bangumi);
+    private String ratingSourceLabel(DetailMetadata.RatingSource source) {
+        if (source == DetailMetadata.RatingSource.TMDB) return "TMDB";
+        if (source == DetailMetadata.RatingSource.DOUBAN) return getString(R.string.metadata_match_source_douban);
+        if (source == DetailMetadata.RatingSource.BANGUMI) return getString(R.string.metadata_match_source_bangumi);
+        if (source == DetailMetadata.RatingSource.IMDB) return "IMDb";
         return "";
     }
 
-    private int ratingSourceColor(DetailMetadata.Source source) {
-        if (source == DetailMetadata.Source.TMDB) return 0xFF21D07A;
-        if (source == DetailMetadata.Source.DOUBAN) return 0xFF00B51D;
+    private int ratingSourceColor(DetailMetadata.RatingSource source) {
+        if (source == DetailMetadata.RatingSource.TMDB) return 0xFF21D07A;
+        if (source == DetailMetadata.RatingSource.DOUBAN) return 0xFF00B51D;
+        if (source == DetailMetadata.RatingSource.IMDB) return 0xFFF5C518;
         return 0xFFFB7299;
     }
 
@@ -5392,7 +5398,14 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         });
     }
 
+    private boolean showImdbRating() {
+        return (metadataSession == null || !metadataSession.isBound())
+                && MetadataPreferences.isImdbEnabled() && MetadataPreferences.isSourceEnabled(DetailMetadata.Source.TMDB)
+                && MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING).order().contains(MetadataFieldRules.Origin.IMDB);
+    }
+
     private void fetchOmdbRating(String key) {
+        long policyRevision = MetadataPreferences.policyRevision();
         if (isTmdbSourceOnly()) return;
         String imdb = string(object(matchedTmdbDetail, "external_ids"), "imdb_id");
         String omdbApiKey = tmdbConfig == null ? "" : tmdbConfig.getOmdbApiKey();
@@ -5401,7 +5414,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             try {
                 JsonObject body = OmdbService.fetch(imdb, omdbApiKey);
                 if (body == null || "False".equalsIgnoreCase(string(body, "Response"))) return;
-                runOnAliveUi(() -> addOmdbRatingChips(key, body));
+                runOnAliveUi(() -> {
+                    if (policyRevision != MetadataPreferences.policyRevision()) return;
+                    addOmdbRatingChips(key, body);
+                });
             } catch (Throwable ignored) {
             }
         });
@@ -5409,7 +5425,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void addOmdbRatingChips(String key, JsonObject body) {
         String imdbRating = string(body, "imdbRating");
-        if (!TextUtils.isEmpty(imdbRating) && !"N/A".equalsIgnoreCase(imdbRating)) addRatingChip(key, "IMDB", imdbRating + "/10", 0xFFF5C518);
+        if (OmdbService.rating(body) != null && showImdbRating()) addRatingChip(key, "IMDB", imdbRating + "/10", 0xFFF5C518);
         for (JsonElement element : array(body, "Ratings")) {
             if (!element.isJsonObject()) continue;
             JsonObject rating = element.getAsJsonObject();

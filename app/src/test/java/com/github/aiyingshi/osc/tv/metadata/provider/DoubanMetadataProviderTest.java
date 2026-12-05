@@ -27,7 +27,7 @@ public class DoubanMetadataProviderTest {
     private static final Resource RESOURCE = new Resource("cfg", "site", "vod-1");
 
     private static class FakeService extends PersonalRecommendationService {
-        FakeService() { super(null, new com.fongmi.android.tv.bean.TmdbConfig()); }
+        FakeService() { super(null, new com.github.aiyingshi.osc.tv.bean.TmdbConfig()); }
         String commentsBody = "{'interests':[]}";
         String commentsSuggestBody = "[]";
         java.io.IOException commentsSearchError;
@@ -86,7 +86,7 @@ public class DoubanMetadataProviderTest {
             final Map<java.io.File, String> disk = new HashMap<>();
             int calls;
             Runnable invalidate = () -> {};
-            Gateway() { super(null, new com.fongmi.android.tv.bean.TmdbConfig()); }
+            Gateway() { super(null, new com.github.aiyingshi.osc.tv.bean.TmdbConfig()); }
             @Override protected java.io.File doubanCacheDirectory() { return new java.io.File("test-real-comments"); }
             @Override protected String readDoubanCache(java.io.File file, long ttl) { return disk.get(file); }
             @Override protected void writeDoubanCache(java.io.File file, String body) { disk.put(file, body); }
@@ -100,8 +100,8 @@ public class DoubanMetadataProviderTest {
         }
         Gateway gateway = new Gateway();
         Map<Resource, Identity> pins = new HashMap<>();
-        com.fongmi.android.tv.metadata.MetadataRepository repository = new com.fongmi.android.tv.metadata.MetadataRepository(
-                List.of(new DoubanMetadataProvider(gateway)), new com.fongmi.android.tv.metadata.MetadataRepository.Bindings() {
+        com.github.aiyingshi.osc.tv.metadata.MetadataRepository repository = new com.github.aiyingshi.osc.tv.metadata.MetadataRepository(
+                List.of(new DoubanMetadataProvider(gateway)), new com.github.aiyingshi.osc.tv.metadata.MetadataRepository.Bindings() {
                     public Identity get(Resource resource) { return pins.get(resource); }
                     public void put(Resource resource, Identity identity) { pins.put(resource, identity); }
                     public void clear(Resource resource) { pins.remove(resource); }
@@ -280,7 +280,7 @@ public class DoubanMetadataProviderTest {
         assertEquals("想见你", metadata.title());
         assertEquals(2019, metadata.year());
         assertEquals("https://img.example/poster.jpg", metadata.poster());
-        assertEquals(Source.DOUBAN, metadata.rating().source());
+        assertEquals(DetailMetadata.RatingSource.DOUBAN, metadata.rating().source());
         assertEquals(9.3, metadata.rating().value(), 0.01);
         DetailMetadata rejected = DoubanMetadataProvider.parseDetail("{\"code\":403,\"msg\":\"forbidden\"}", candidate);
         assertEquals("想见你", rejected.title());
