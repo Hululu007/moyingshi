@@ -19,6 +19,8 @@ import com.github.aiyingshi.osc.tv.ui.dialog.MetadataCommentsDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.MetadataPeopleDialog;
 import com.github.aiyingshi.osc.tv.bean.TmdbPerson;
 import com.github.aiyingshi.osc.tv.metadata.MetadataDetailContent;
+import com.github.aiyingshi.osc.tv.bean.TmdbItem;
+import com.github.aiyingshi.osc.tv.metadata.DetailMetadata.Candidate;
 
 import java.util.EnumMap;
 import java.util.List;
@@ -27,6 +29,7 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.concurrent.FutureTask;
 
 /** Activity-scoped display overlay. All public calls must be made on the UI thread. */
@@ -104,13 +107,36 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
         engine.updateTmdb(existingTmdb, identity, imdbId);
     }
 
-    public void showMatchDialog() {
+    public void showMatchDialog(Predicate<TmdbItem> applyNativeMatch) {
         if (!isBound() || query == null || activity.isFinishing() || activity.isDestroyed()) return;
         dismissDialog();
         dialog = MetadataMatchDialog.show(activity, engine.repository, resource, query, () -> {
             dismissComments();
             engine.refresh();
+        }, applyNativeMatch == null ? null : candidate -> {
+            TmdbItem item = nativeTmdbMatch(candidate);
+            return item != null && applyNativeMatch.test(item);
         });
+    }
+
+    static TmdbItem nativeTmdbMatch(Candidate candidate) {
+        Identity identity = candidate.identity();
+        if (identity.source() != Source.TMDB) return null;
+        String type = switch (identity.type()) {
+            case MOVIE -> "movie";
+            case TV -> "tv";
+            default -> null;
+        };
+        if (type == null) return null;
+        int id;
+        try {
+            id = Integer.parseInt(identity.id());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+        if (id <= 0) return null;
+        String year = candidate.year() > 0 ? Integer.toString(candidate.year()) : "";
+        return new TmdbItem(id, type, candidate.title(), year, "", candidate.poster(), "");
     }
 
     public void showCommentsDialog() {
