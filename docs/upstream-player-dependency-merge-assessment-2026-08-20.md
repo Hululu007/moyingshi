@@ -11,6 +11,7 @@
 
 - 2026-12-02 移动端音频交互适配。[手机音频小窗](MOBILE-AUDIO-MINI-player.md)
 
+- 2026-12-05 `AV-DIAG-01` [输入指纹与MPV加载时序补强](AV-DIAG-01-playback-diagnostics.md#18-输入指纹与mpv加载时序补强2026-12-05)：用户批准App诊断实施；基线 `9b769c3bcfd133f8dc902f7391b7d25f8cb5cdab`，guard `AV-DIAG-01-INPUT-LOAD`。App诊断已实现，40项定向测试、Leanback arm64 Debug构建及Mobile Java编译通过；不改native/播放策略，未安装/推送，不声称原播放故障已修复。本guard原子提交和恢复tag收尾。
 - 2026-09-18 `AV-DIAG-01` [14.18 单视频轨无效重选与重复能力日志优化](AV-DIAG-01-playback-diagnostics.md#1418-单视频轨无效重选与重复能力日志优化2026-09-18)：两项优化已实现，32项定向用例通过；日志35的18次实际查询回放将候选事件从222条减至56条。TV32快速Release在3分12秒内打包成功，APK/ZIP/签名证据及SHA-256见唯一文档；未安装、实际电视掉帧收益待在线日志对照。guard `AV-DIAG-01-EXO-RESELECT`，基线 `4818057cd64c2c62c94e7208d9121719b4d11fe0`，保护104个 `app/.cxx/` 文件；仅App Java和定向测试，native保持；本单元原子提交/tag收尾。
 
 当前恢复入口：以“稳定任务 ID 与唯一文档索引”及各任务文档顶部状态为准。完整逐提交审计已完成至检查点 43；`E1`、`E2-2`、`E-SP1`、`E2-1`、`E3-1a`、`E7-1`、`E7-2 + C3`、`E-SP3`、`E9-3`、`P1`、`P2-1`、`P2-5`、`P2-2`、`P3`、`P4-1` 和 `C0-M` 已完成验证，`E-SP2` 候选已接入但仍待实机性能/seek 验收。C0-M 已在 `9b7cf9cfbbeac00b0e5a342d4c6071c2c2d7a223` 把 MPV FFmpeg 从 `04482c8d13ac27b2a9fe93f5d388929eef8af5f4` 切换到 Exo 已验证的 `177f090e0503b7e013922ca903bde14b1c375f18`；`C2` 默认暂缓。

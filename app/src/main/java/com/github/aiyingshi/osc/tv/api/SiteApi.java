@@ -20,6 +20,7 @@ import com.github.aiyingshi.osc.tv.bean.Vod;
 import com.github.aiyingshi.osc.tv.download.DownloadStore;
 import com.github.aiyingshi.osc.tv.download.DownloadTask;
 import com.github.aiyingshi.osc.tv.event.CatWebEvent;
+import com.github.aiyingshi.osc.tv.player.PlaybackInputDiagnostics;
 import com.github.aiyingshi.osc.tv.player.Source;
 import com.github.aiyingshi.osc.tv.player.engine.PlaySpec;
 import com.github.aiyingshi.osc.tv.player.exo.LocalProxyPreloadPolicy;
@@ -352,7 +353,11 @@ public class SiteApi {
     private static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType, @NonNull Source source, boolean stopSource, @Nullable PreparedVodPlayer prepared) throws Exception {
         SpiderDebug.log("player", "key=%s,flag=%s,id=%s", key, flag, id);
         if (stopSource) source.stop();
-        if (WebHomeInlineVodStore.KEY.equals(key)) return WebHomeInlineVodStore.player(flag, id);
+        if (WebHomeInlineVodStore.KEY.equals(key)) {
+            Result result = WebHomeInlineVodStore.player(flag, id);
+            PlaybackInputDiagnostics.source(result, PlaybackInputDiagnostics.Branch.INLINE);
+            return result;
+        }
         Site site = VodConfig.get().getSite(key);
         Result preparedResult = prepared == null ? null : Result.fromJson(prepared.raw());
         LocalProxyPreloadPolicy.Origin proxyOrigin = prepared == null ? null : LOCAL_PROXY_RAW.get(prepared);
@@ -361,6 +366,7 @@ public class SiteApi {
                 && (proxyOrigin != null && isPreparedLocalProxyOrigin(prepared, proxyOrigin)
                 || isSafeRawPreparedResult(preparedResult, flag));
         if (!usePrepared) releaseLocalProxyPrepared(prepared);
+        String requestId = PUSH.equals(key) ? resolvePushPlayerUrl(id) : id;
         if (PUSH.equals(key) && (site.isEmpty() || isLocalFileUrl(requestId))) return pushPlayer(flag, requestId, playerType, source);
         if (site.getType() == 3) {
             String fallbackReason;
@@ -374,6 +380,7 @@ public class SiteApi {
                 }
                 SpiderDebug.log("player", playerContent);
                 Result result = Result.fromJson(playerContent);
+                PlaybackInputDiagnostics.source(result, usePrepared ? PlaybackInputDiagnostics.Branch.PREPARED_SPIDER : PlaybackInputDiagnostics.Branch.SPIDER);
                 if (shouldFallbackPushSiteResult(key, result)) {
                     fallbackReason = result == null ? "" : result.getMsg();
                 } else {
@@ -386,6 +393,7 @@ public class SiteApi {
                         adoptLocalProxyPrepared(prepared);
                         if (com.github.aiyingshi.osc.tv.BuildConfig.DEBUG) android.util.Log.i("E-SP14-RESOLVE", "candidate_consumed");
                     }
+                    PlaybackInputDiagnostics.processed(result);
                     return result;
                 }
             } catch (Exception e) {
@@ -400,6 +408,7 @@ public class SiteApi {
                 String playerContent = usePrepared ? prepared.raw() : call(site, typeFourPlayerParams(flag, requestId));
                 SpiderDebug.log("player", playerContent);
                 Result result = Result.fromJson(playerContent);
+            PlaybackInputDiagnostics.source(result, usePrepared ? PlaybackInputDiagnostics.Branch.PREPARED_API : PlaybackInputDiagnostics.Branch.API);
                 if (shouldFallbackPushSiteResult(key, result)) {
                     fallbackReason = result == null ? "" : result.getMsg();
                 } else {
@@ -412,6 +421,7 @@ public class SiteApi {
                         result.setKey(key);
                         if (com.github.aiyingshi.osc.tv.BuildConfig.DEBUG) android.util.Log.i("E-SP14-RESOLVE", "candidate_consumed");
                     }
+                    PlaybackInputDiagnostics.processed(result);
                     return result;
                 }
             } catch (Exception e) {
@@ -427,7 +437,9 @@ public class SiteApi {
             result.setHeader(site.getHeader());
             result.setPlayUrl(site.getPlayUrl());
             result.setParse(Sniffer.isVideoFormat(requestId) && result.getPlayUrl().isEmpty() ? 0 : 1);
+            PlaybackInputDiagnostics.source(result, PlaybackInputDiagnostics.Branch.DIRECT);
             result.setUrl(source.fetch(result, playerType));
+            PlaybackInputDiagnostics.processed(result);
             SpiderDebug.log("player", result.toString());
             return result;
         }
