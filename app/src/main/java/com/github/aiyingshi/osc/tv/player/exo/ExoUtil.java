@@ -1139,6 +1139,7 @@ public class ExoUtil {
         if (lowerPath.endsWith(".ass") || lowerPath.endsWith(".ssa")) return MimeTypes.TEXT_SSA;
         if (lowerPath.endsWith(".srt")) return MimeTypes.APPLICATION_SUBRIP;
         if (lowerPath.endsWith(".vtt")) return MimeTypes.TEXT_VTT;
+        if (lowerPath.endsWith(".ttml") || lowerPath.endsWith(".xml") || lowerPath.endsWith(".dfxp")) return MimeTypes.APPLICATION_TTML;
         return "";
     }
 
