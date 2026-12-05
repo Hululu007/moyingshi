@@ -28,6 +28,16 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.github.aiyingshi.osc.tv.databinding.AdapterMetadataFieldSourceBinding;
 import com.github.aiyingshi.osc.tv.databinding.ItemMetadataFieldSectionBinding;
 import com.github.aiyingshi.osc.tv.utils.Util;
+import com.github.aiyingshi.osc.tv.R;
+import com.github.aiyingshi.osc.tv.databinding.DialogMetadataFieldRulesBinding;
+import com.github.aiyingshi.osc.tv.metadata.MetadataFieldRules.Field;
+import com.github.aiyingshi.osc.tv.metadata.MetadataFieldRules.Mode;
+import com.github.aiyingshi.osc.tv.metadata.MetadataFieldRules.Origin;
+import com.github.aiyingshi.osc.tv.metadata.MetadataFieldRules.Rule;
+import com.github.aiyingshi.osc.tv.metadata.MetadataFieldRules;
+import com.github.aiyingshi.osc.tv.metadata.MetadataPreferences;
+import com.github.aiyingshi.osc.tv.setting.Setting;
+import com.github.aiyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -268,12 +278,7 @@ public final class MetadataFieldRulesDialog {
             boolean enabled = index >= 0;
             String label = sourceName(origin);
             if (enabled) label = activity.getString(R.string.metadata_fields_ordered, index + 1, label);
-            if (origin == Origin.IMDB) {
-                if (!MetadataPreferences.isImdbEnabled()) label = activity.getString(R.string.metadata_fields_global_off, label);
-            } else if (origin != Origin.SOURCE) {
-                if (!MetadataPreferences.isSourceEnabled(Source.valueOf(origin.name()))) label = activity.getString(R.string.metadata_fields_global_off, label);
-                else if (origin == Origin.TMDB && !Setting.isTmdbReady()) label = activity.getString(R.string.metadata_fields_unconfigured, label);
-            }
+            if (origin == Origin.TMDB && !Setting.isTmdbReady()) label = activity.getString(R.string.metadata_fields_unconfigured, label);
             var row = holder.views;
             row.sourceEnabled.setOnCheckedChangeListener(null);
             row.sourceEnabled.setChecked(enabled);
