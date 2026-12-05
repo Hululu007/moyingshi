@@ -1192,6 +1192,17 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
                 // bind 会把新尺寸记成“已绑定”，surfaceChanged 再来时就直接跳过了。
                 updateLastBoundSurfaceSize();
             }
+            // Route 1（v114）：把当前 surface 尺寸告诉 native vout，绕开 Java 侧
+            // videoSize。3.7.8 AAR 字节码核对：IVLCVout.setWindowSize 是公开方法，
+            // AWindow.setWindowSize 在已 attach 时调 nativeOnWindowSize 转给 native、
+            // 未 attach 时先存 mWindowWidth/mWindowHeight、attach 时重发；
+            // nativeOnWindowSize 在随包的 libvlc.so（arm64）里存在。没调它时 vout
+            // 默认窗口 == 视频尺寸，视频按原生 1:1 画——1920x816 的片在 2780x1264
+            // 的屏上只占左下角一小块（v110 起的《男左女右》小窗）；调了之后 vout
+            // 按窗口尺寸等比缩放铺满。bind 时无条件发一次（AWindow 内部对相同尺寸
+            // 去重）；surface 改尺寸时 rebind 会再发。只在主线程调（接口 @MainThread），
+            // 失败只记日志，不影响播放。不动 render 模式与 F1/F-B/F-A。
+            applyWindowSizeToVout(vout);
             // 挂在 holder 上（mpv/ijk 同款）：surface 改尺寸时重绑，libVLC 才重新落点。
             // 放 attach 之后，避免 addCallback 立即回放 surfaceCreated 造成重入。
             registerSurfaceCallback(surfaceHolderOf(videoOutput));
@@ -1199,6 +1210,33 @@ public class VlcPlayer extends SimpleBasePlayer implements IVLCVout.OnNewVideoLa
             tryStartDeferredPlay();
         } catch (Throwable e) {
             SpiderDebug.log(TAG, "bind surface failed errorType=%s", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Route 1（v114）：把当前 surface 尺寸告诉 native vout。窗口取 holder 的
+     * surface frame（surface buffer 的真实尺寸；setFixedSize 改的就是它），
+     * TextureView 取 view 尺寸，裸 Surface 无尺寸信息时跳过。尺寸为 0（surface
+     * 还没建好）时跳过，surfaceCreated 后的 bind 会再发。失败只记日志。
+     */
+    private void applyWindowSizeToVout(IVLCVout vout) {
+        if (vout == null) return;
+        int width = 0;
+        int height = 0;
+        SurfaceHolder holder = surfaceHolderOf(videoOutput);
+        if (holder != null && holder.getSurfaceFrame() != null) {
+            Rect frame = holder.getSurfaceFrame();
+            width = frame.width();
+            height = frame.height();
+        } else if (videoOutput instanceof TextureView view) {
+            width = view.getWidth();
+            height = view.getHeight();
+        }
+        if (width <= 0 || height <= 0) return;
+        try {
+            vout.setWindowSize(width, height);
+        } catch (Throwable e) {
+            SpiderDebug.log(TAG, "setWindowSize failed errorType=%s", e.getClass().getSimpleName());
         }
     }
 
