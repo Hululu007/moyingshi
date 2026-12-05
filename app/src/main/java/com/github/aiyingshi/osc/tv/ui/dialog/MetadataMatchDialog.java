@@ -36,6 +36,7 @@ import com.github.aiyingshi.osc.tv.utils.Util;
 import com.github.aiyingshi.osc.tv.metadata.DetailMetadata.MediaType;
 import com.github.aiyingshi.osc.tv.ui.helper.MetadataMatchState;
 import com.github.aiyingshi.osc.tv.utils.ImgUtil;
+import com.github.aiyingshi.osc.tv.ui.helper.MetadataCandidateRanker;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -198,7 +199,7 @@ public final class MetadataMatchDialog {
         FutureTask<Void> task = new FutureTask<>(() -> {
             List<Candidate> results;
             boolean failed = false;
-            try { results = repository.search(resource, requestedSource, request); }
+            try { results = MetadataCandidateRanker.rank(request, repository.search(resource, requestedSource, request)); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); results = Collections.emptyList(); failed = true; }
             catch (Exception e) { results = Collections.emptyList(); failed = true; }
             boolean searchFailed = failed;
