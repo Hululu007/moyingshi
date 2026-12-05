@@ -5251,3 +5251,5 @@ C3 的触发来源主要是 media `990abc2368fd74779f525ee345734470659f3d53`（`
 - 两轴run1发现摘要P2：只有软件Vulkan候选而无MediaCodec导入时，设置摘要错误省略硬解OpenGL回退；真实RED/GREEN反例修正后23项定向/相邻测试和Mobile/Leanback ARM64 Java编译通过；实际播放选择不变。Standards与Spec run2均通过，Spec P2关闭且无新发现；Lead接受。commit `b4ae376831bc9fc3ebdb12d069f8aaee1ef61985` 及tag `recovery/C135-beta-merge-dev2-20261203/20261203132902-b4ae376831bc` 已普通push dev2。中文PR [#622](https://github.com/Silent1566/webhtv/pull/622)（“MPV：加入 Vulkan 能力检测与有界软解恢复”），dev2→beta，GitHub返回OPEN/CLEAN，未直接merge；当前仅文档交付坐标收口。
 
 - C-TV-VOD-CONTROLLER：[VOD 请求、导航与播放结果详情协调](C-TV-VOD-CONTROLLER-request-coordination.md)。前两阶段已合入；2026-12-05 第三阶段适配 ef58e5551f9a9d8679821b38422c06373185a04e 的详情回填/选集保持已验证（Mobile 91、Leanback 123 次测试，零失败），专题两父本地 merge，不含 E-SP14、入口/历史 ID 迁移或旧事件删除。
+
+- C-TV-ARTWORK：[播放临时封面与历史海报分离](C-TV-ARTWORK-playback-history.md)。2026-12-05 已完成并验收窄适配 `e3fd411e3cb33f4ffb79a6d5107921ff92d0c28b`：Mobile127、Leanback151次测试全通过，双端Java编译及独立审查通过；含用户批准的单文件弹幕测试竞态修正。提交/本地no-ff合并锚见任务记录；不含 Headers/data URI、服务或历史身份迁移。

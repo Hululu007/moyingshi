@@ -348,6 +348,7 @@ private String mLyricsLastSearchKeyword;
 private String mLyricsSelectedResultKey;
 private String mDetailLyrics;
 private String mInlineLyrics;
+private final com.github.aiyingshi.osc.tv.playback.vod.VodArtworkState mPlaybackArtwork = new com.github.aiyingshi.osc.tv.playback.vod.VodArtworkState();
 private String mDetailYear;
 private String mDetailArea;
 private String mDetailTypeName;
@@ -2834,6 +2835,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void invalidateVodRequests() {
+        mPlaybackArtwork.clear();
+        mArtworkRequestUrl = null;
+        mArtworkRequestOwner = null;
         resetNextEpisodePreload();
         mPendingDetailVod = null;
         mPendingPlayerResult = null;
@@ -3264,6 +3268,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         String playFlag = getEpisodePlayFlag(flag, episode);
         String previousEpisodeKey = Objects.toString(mPlaybackEpisodeKey, "");
         mPlaybackEpisodeKey = audioQueueEpisodeKey(episode);
+        mPlaybackArtwork.clear();
         mSkipKaraokeTrackAutoLoad = isMusicLike() && !TextUtils.isEmpty(previousEpisodeKey) && !TextUtils.equals(previousEpisodeKey, mPlaybackEpisodeKey);
         mInlineLyrics = getEpisodeInlineLyrics(episode);
         applyPlaybackArtwork(episode);
@@ -3694,8 +3699,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         setUseParse(result.shouldUseParse());
         mBinding.swipeLayout.setRefreshing(false);
         setQualityVisible(result.getUrl().isMulti());
-        if (result.hasArtwork() && !shouldKeepPushArtwork()) setArtwork(result.getArtwork());
-        else applyPlaybackArtwork(getPlaybackEpisode());
+        if (!shouldKeepPushArtwork()) mPlaybackArtwork.set(mPlaybackEpisodeKey, result.getArtwork());
+        applyPlaybackArtwork(getPlaybackEpisode());
+        if (result.hasArtwork() && !shouldKeepPushArtwork()) setContextWall(getContextWall());
         if (result.hasPosition()) mHistory.setPosition(result.getPosition());
         if (result.hasDesc()) {
             setText(mBinding.content, 0, result.getDesc());
@@ -6406,7 +6412,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void setArtwork(String url) {
         if (mHistory != null) mHistory.setVodPic(url);
-        loadArtwork(url);
+        if (mHistory == null) loadArtwork(url);
+        else applyPlaybackArtwork(getPlaybackEpisode());
         setContextWall(getContextWall());
         updateEpisodeFallbackStillUrl();
     }
@@ -7773,7 +7780,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private String getEpisodeArtwork(Episode episode) {
         String queuedPic = mAudioQueuePics.get(audioQueueEpisodeKey(episode));
         if (!TextUtils.isEmpty(queuedPic)) return queuedPic;
-        return mHistory == null ? "" : mHistory.getVodPic();
+        return mPlaybackArtwork.get(audioQueueEpisodeKey(episode), mHistory == null ? "" : mHistory.getVodPic());
     }
 
     private Episode getPlaybackEpisode() {
@@ -9094,9 +9101,10 @@ private void checkOrientation() {
 
     private MediaMetadata buildMetadata() {
         String title = mHistory.getVodName();
-        String episode = getEpisode().getName();
-        boolean empty = episode.isEmpty() || title.equals(episode);
-        String artist = empty ? "" : episode;
+        Episode episode = getPlaybackEpisode();
+        String episodeName = episode == null ? "" : episode.getName();
+        boolean empty = episodeName.isEmpty() || title.equals(episodeName);
+        String artist = empty ? "" : episodeName;
         return PlayerManager.buildMetadata(title, artist, mHistory.getVodPic());
     }
 

@@ -331,6 +331,8 @@ private String mLyricsLastSearchKeyword;
 private String mLyricsSelectedResultKey;
 private String mDetailLyrics;
 private String mInlineLyrics;
+private final com.github.aiyingshi.osc.tv.playback.vod.VodArtworkState mVodArtworkState = new com.github.aiyingshi.osc.tv.playback.vod.VodArtworkState();
+private long mArtworkRequestGeneration;
 private String mPlaybackEpisodeKey;
 private String mPlaybackFlagKey = "";
 private String mArtworkRequestOwner;
@@ -3156,6 +3158,8 @@ private boolean runtimeSourceOnly;
     }
 
     private void invalidateVodRequests() {
+        mVodArtworkState.clear();
+        mArtworkRequestGeneration++;
         resetNextEpisodePreload();
         mPendingDetail = null;
         mPendingPlayer = null;
@@ -3651,6 +3655,7 @@ private boolean runtimeSourceOnly;
         String playFlag = getEpisodePlayFlag(flag, episode);
         String previousEpisodeKey = Objects.toString(mPlaybackEpisodeKey, "");
         mPlaybackEpisodeKey = audioQueueEpisodeKey(episode);
+        mVodArtworkState.clear();
         mSkipKaraokeTrackAutoLoad = isMusicLike() && !TextUtils.isEmpty(previousEpisodeKey) && !TextUtils.equals(previousEpisodeKey, mPlaybackEpisodeKey);
         mInlineLyrics = getEpisodeInlineLyrics(episode);
         applyPlaybackArtwork(episode);
@@ -3772,8 +3777,8 @@ private boolean runtimeSourceOnly;
         mQualityAdapter.setPosition(mQualityAdapter.getPosition());
         setUseParse(result.shouldUseParse());
         setQualityVisible(result.getUrl().isMulti());
-        if (result.hasArtwork() && !shouldKeepPushArtwork()) setArtwork(result.getArtwork());
-        else applyPlaybackArtwork(getPlaybackEpisode());
+        mVodArtworkState.set(mPlaybackEpisodeKey, shouldKeepPushArtwork() ? "" : result.getArtwork());
+        applyPlaybackArtwork(getPlaybackEpisode());
         if (result.hasDesc()) {
             mBinding.content.setTag(result.getDesc());
             setPlaybackLyrics(result.getDesc());
@@ -6248,7 +6253,8 @@ private boolean runtimeSourceOnly;
 
     private void setArtwork(String url) {
         if (mHistory != null) mHistory.setVodPic(url);
-        loadArtwork(url);
+        if (mHistory == null || TextUtils.isEmpty(mPlaybackEpisodeKey) || mEpisodeAdapter == null || mEpisodeAdapter.getItemCount() == 0) loadArtwork(url);
+        else applyPlaybackArtwork(getPlaybackEpisode());
         setContextWall(getContextWall());
         updateEpisodeFallbackStillUrl();
     }
@@ -6263,6 +6269,7 @@ private boolean runtimeSourceOnly;
     }
 
     private void loadArtwork(String url, String owner) {
+        long generation = ++mArtworkRequestGeneration;
         mArtworkRequestOwner = owner;
         String colorKey = Objects.toString(owner, "") + "|" + Objects.toString(url, "");
         if (TextUtils.isEmpty(url)) {
@@ -6276,7 +6283,7 @@ private boolean runtimeSourceOnly;
         ImgUtil.load(this, url, size, size, new CustomTarget<>() {
             @Override
             public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
-                if (!TextUtils.equals(mArtworkRequestOwner, owner)) return;
+                if (generation != mArtworkRequestGeneration || !TextUtils.equals(mArtworkRequestOwner, owner)) return;
                 mBinding.exo.setDefaultArtwork(resource);
                 mBinding.audioCover.setImageDrawable(resource);
                 scheduleAudioArtworkColorUpdate(owner, colorKey, resource);
@@ -6284,7 +6291,7 @@ private boolean runtimeSourceOnly;
 
             @Override
             public void onLoadFailed(@Nullable Drawable errorDrawable) {
-                if (!TextUtils.equals(mArtworkRequestOwner, owner)) return;
+                if (generation != mArtworkRequestGeneration || !TextUtils.equals(mArtworkRequestOwner, owner)) return;
                 mBinding.exo.setDefaultArtwork(errorDrawable);
                 if (errorDrawable == null) mBinding.audioCover.setImageResource(R.drawable.artwork);
                 else mBinding.audioCover.setImageDrawable(errorDrawable);
@@ -9144,9 +9151,10 @@ private boolean runtimeSourceOnly;
 
     private MediaMetadata buildMetadata() {
         String title = mHistory.getVodName();
-        String episode = getEpisode().getName();
-        boolean empty = episode.isEmpty() || title.equals(episode);
-        String artist = empty ? "" : episode;
+        Episode episode = getPlaybackEpisode();
+        String episodeName = episode == null ? "" : episode.getName();
+        boolean empty = episodeName.isEmpty() || title.equals(episodeName);
+        String artist = empty ? "" : episodeName;
         return PlayerManager.buildMetadata(title, artist, mHistory.getVodPic());
     }
 
@@ -12028,8 +12036,9 @@ private void updateAudioArtworkColor(String key, @Nullable Drawable drawable) {
     }
 
 private void scheduleAudioArtworkColorUpdate(String owner, String key, @Nullable Drawable drawable) {
+        long generation = mArtworkRequestGeneration;
         App.post(() -> {
-            if (!TextUtils.equals(mArtworkRequestOwner, owner)) return;
+            if (generation != mArtworkRequestGeneration || !TextUtils.equals(mArtworkRequestOwner, owner)) return;
             updateAudioArtworkColor(key, drawable);
         }, 180);
     }
@@ -12128,7 +12137,7 @@ private String getAudioStageArtist(String title) {
 private String getEpisodeArtwork(Episode episode) {
         String queuedPic = mAudioQueuePics.get(audioQueueEpisodeKey(episode));
         if (!TextUtils.isEmpty(queuedPic)) return queuedPic;
-        return mHistory == null ? "" : mHistory.getVodPic();
+        return mVodArtworkState.get(audioQueueEpisodeKey(episode), mHistory == null ? "" : mHistory.getVodPic());
     }
 
 private Episode getPlaybackEpisode() {
