@@ -4,7 +4,7 @@
 
 - 目标：TV 历史页首次呈现非空记录时，若 RecyclerView 尚无条目焦点，把焦点交给第一条；后续刷新不得把用户从“删除 / 上报”按钮或当前条目上抢走。
 - 范围：仅 leanback 的 HistoryActivity 与其回归契约；不改手机历史页、列表排序、删除、空态、焦点环或返回导航。
-- 本地基线：dev1 @ c66c14d3c5fdbe90f4d5cd88406d10cc72728da3。隔离分支：feat/tv-history-initial-focus。
+- 本地基线：dev1 @ c66c14d3c5fdbe90f4d5cd88406d10cc72728da3。实现分支：feat/tv-history-initial-focus。原子实现提交：d1ac784bb8ff164e7577d393c9fd32b19e76dc19。
 - 唯一上游来源：Silent1566/webhtv PR #583 commit 4ec15e42339d32a6fdf378376da45f3b13f8a8f3（parent 82871935552f67f8297229272542867e9481e2f1）；最终已审 head 56201b65372369c7b62e7d5e9817f7087877a83b，base 3f469e2fe51716c2068a13b9d48f61de34a89e0d。该 hunk 在最终 head 中未再改动。
 - 保护预存未跟踪路径：.scratch-goal/；app/src/main/java/com/fongmi/android/tv/server/process/ProxyChunkedResponsePolicy.java；app/src/test/java/com/fongmi/android/tv/server/process/ProxyChunkedResponsePolicyTest.java。
 - 回滚：单原子提交可直接 revert；无偏好、数据库、API、二进制或迁移。
@@ -48,8 +48,8 @@
 ## 实施与验收
 
 - 修改路径：leanback HistoryActivity.java；testLeanback 中现有 TvStateSurfaceContractTest.java；本任务唯一记录及 2026-08-20 任务索引。
-- 实施顺序：新增 source-contract 测试并观察红灯；最小加入一次性状态；绿灯后运行整个 TvStateSurfaceContractTest 与 Leanback ARM64 Debug Java compile。
+- 实施顺序（已完成）：新增 source-contract 测试并观察红灯；最小加入一次性状态；绿灯后运行整个 TvStateSurfaceContractTest 与 Leanback ARM64 Debug Java compile。
 - 验收：非空列表第一次应用且 RecyclerView 无条目焦点 → restoreFocus(0) 恰一次；已有条目焦点 → 沿用 focused history/reposition 分支；空结果不标记“初次已处理”；第一次后 list refresh/用户焦点在 Delete/Report → 不调用 fallback；不改变列表重排、删除的 nextPosition、空态、手动焦点恢复及取消机制。
 - UI/性能：不改布局、样式、焦点环、字符串或默认参数，无包体/性能改善主张。重点风险是首次恢复和异步 diff 回调相遇；由 one-shot state 与已有 pre-draw helper 管理。设备实测若没有 TV-capable target，就明确留为未验收，不能用手机 D-pad 冒充遥控器验证。
 - 回滚：revert 此任务一个提交；没有用户数据或迁移需要恢复。
-- 状态：设计决定明确，用户已要求继续该优先候选；代码实施中。
+- 状态：实现与验收已完成，保留原子提交并随 C-PR583-DEV1-INTEGRATION 本地合入；未推送。
