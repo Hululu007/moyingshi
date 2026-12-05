@@ -146,6 +146,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     public static final String ERROR_NO_AV_DATA = "MPV_NO_AV_DATA";
     public static final String ERROR_INVALID_MEDIA_DATA = "MPV_INVALID_MEDIA_DATA";
     public static final String ERROR_DECODE_FAILED = "MPV_DECODE_FAILED";
+    public static final String ERROR_VIDEO_DECODER_INIT_FAILED = "MPV_VIDEO_DECODER_INIT_FAILED";
     public static final String ERROR_VIDEO_OUTPUT_FAILED = "MPV_VIDEO_OUTPUT_FAILED";
     public static final String ERROR_VIDEO_DECODE_RECOVERY = "MPV_VIDEO_DECODE_RECOVERY";
 
@@ -222,6 +223,10 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     private final AtomicBoolean diagnosticLogUpdatePending = new AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicLong propertyGeneration =
             new java.util.concurrent.atomic.AtomicLong();
+    private final AtomicLong mediaGeneration = new AtomicLong();
+    private record DeferredVideoDecoderFailure(String line, long nativeGeneration, long javaGeneration) {}
+    private DeferredVideoDecoderFailure deferredVideoDecoderFailure;
+    private boolean initialVideoRecoverySeek;
     private record PropertyUpdate(long generation, Object value, long receivedNanos) {}
     private boolean pendingQueuedSubtitles;
     private boolean videoDisabledByUser;
@@ -638,11 +643,14 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         boolean hadActiveMedia = mediaItem != null && (fileLoaded || loadStarted || playbackState != Player.STATE_IDLE);
         cancelScheduledTrackRefresh();
         cancelScheduledChapterRefresh();
+        mediaGeneration.incrementAndGet();
         mediaItem = mediaItems.isEmpty() ? null : mediaItems.get(0);
         videoDisabledByUser = false;
         videoRecoveryInterruption++;
         initialSeekPositionMs = mediaItem != null && startPositionMs > 0
                 ? startPositionMs : C.TIME_UNSET;
+        initialVideoRecoverySeek = initialSeekPositionMs != C.TIME_UNSET;
+        deferredVideoDecoderFailure = null;
         loadStartPositionMs = C.TIME_UNSET;
         seekPositionState.clear();
         endSeekBuffering("set-media-items");
@@ -821,6 +829,8 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     }
 
     private ListenableFuture<?> seekToPosition(long positionMs, boolean automaticAdSkip) {
+        deferredVideoDecoderFailure = null;
+        initialVideoRecoverySeek = false;
         videoRecoveryInterruption++;
         if (positionMs == C.TIME_UNSET) positionMs = 0;
         if (discMenuActive) return Futures.immediateVoidFuture();
@@ -1753,6 +1763,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         String line = MpvDiagnosticsPolicy.redactSensitive(prefix + ": " + text);
         String traceId = playbackTraceId;
         long logGeneration = propertyGeneration.get();
+        long logMediaGeneration = mediaGeneration.get();
         boolean debug = SpiderDebug.isEnabled();
         boolean fatalFel = MpvDiagnosticsPolicy.isFatalFelLog(level, text);
         boolean decoderInitFailed = MpvVideoOutputRecoveryPolicy.isDecoderInitFailure(prefix, text);
@@ -1760,7 +1771,8 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         // This callback must never call MPV. Record essential native evidence before
         // a stalled UI can delay it; playback state is still confined to the main thread.
         postToMain(() -> {
-            if (released || logGeneration != propertyGeneration.get()) return;
+            if (released || logGeneration != propertyGeneration.get()
+                    || logMediaGeneration != mediaGeneration.get()) return;
             if (enqueuedAtMs > 0) {
                 long nowMs = SystemClock.elapsedRealtime();
                 long delayMs = Math.max(0, nowMs - enqueuedAtMs);
@@ -1774,6 +1786,16 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             rememberLog(line);
             markFailureSignal(line);
             if (decoderInitFailed) videoOutputRecovery.noteDecoderInitFailure(logGeneration);
+            if (allowsTerminalVideoDecoderFailure() && "vd".equals(prefix) && level <= 20
+                    && text != null && text.trim().matches("Failed to initialize a decoder for codec '[^']{1,128}'\\.")) {
+                if (!seekPositionState.hasTarget() && !cachedNativeSeeking) {
+                    fail(mpvError(ERROR_VIDEO_DECODER_INIT_FAILED, line), PlaybackException.ERROR_CODE_DECODER_INIT_FAILED);
+                    return;
+                }
+                if (initialVideoRecoverySeek) {
+                    deferredVideoDecoderFailure = new DeferredVideoDecoderFailure(line, logGeneration, logMediaGeneration);
+                }
+            }
             if (fatalFel && playerError == null) {
                 fail(mpvError(ERROR_DECODE_FAILED, line), PlaybackException.ERROR_CODE_DECODING_FAILED);
                 return;
@@ -1782,6 +1804,27 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             String lower = line.toLowerCase(Locale.US);
             if (shouldDebugLogMpvLine(line)) PlaybackTrace.log("mpv", playbackTraceId, "%s", line);
             if (lower.contains("sub") || lower.contains("font") || lower.contains("track switched") || lower.contains("mkv: select track")) appendSubtitleDiagnostic("native " + line);
+        });
+    }
+
+    private boolean allowsTerminalVideoDecoderFailure() {
+        return !released && playerError == null && mediaItem != null && vodQueue == null
+                && !videoDisabledByUser && !isDisabledTrackChoice(config.extraOptions().get("vid"))
+                && !videoFrameSubmitted && !firstVideoFrameReported;
+    }
+
+    private void replayDeferredVideoDecoderFailure() {
+        if (initialSeekPositionMs != C.TIME_UNSET || seekPositionState.hasTarget() || cachedNativeSeeking) return;
+        initialVideoRecoverySeek = false;
+        var pending = deferredVideoDecoderFailure;
+        if (pending == null) return;
+        mainHandler.post(() -> {
+            if (pending != deferredVideoDecoderFailure || seekPositionState.hasTarget() || cachedNativeSeeking) return;
+            deferredVideoDecoderFailure = null;
+            if (pending.nativeGeneration() == propertyGeneration.get()
+                    && pending.javaGeneration() == mediaGeneration.get() && allowsTerminalVideoDecoderFailure()) {
+                fail(mpvError(ERROR_VIDEO_DECODER_INIT_FAILED, pending.line()), PlaybackException.ERROR_CODE_DECODER_INIT_FAILED);
+            }
         });
     }
 
@@ -2112,7 +2155,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     }
 
     public boolean hasCurrentLocalProxyReadEvidence(MediaItem expected, String expectedUri) {
-        return mediaItem == expected && isPlayingInternal() && videoFrameSubmitted
+        return mediaItem == expected && isPlayingInternal() && (videoFrameSubmitted || firstVideoFrameReported)
                 && hasLocalProxyTailCoverage(expectedUri);
     }
 
@@ -2891,6 +2934,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 if (Boolean.TRUE.equals(value) && !cachedNativeSeeking) videoRecoveryInterruption++;
                 cachedNativeSeeking = Boolean.TRUE.equals(value);
                 if (cachedNativeSeeking) localProxyTailProof.clear();
+                else replayDeferredVideoDecoderFailure();
             }
             case "demuxer-cache-duration", "demuxer-cache-state/cache-duration" -> cachedCacheDurationMs = Math.max(0, doubleSecondsToMs(value, cachedCacheDurationMs));
             case "demuxer-cache-time", "demuxer-cache-state/cache-end" -> cachedCacheEndMs = Math.max(0, doubleSecondsToMs(value, cachedCacheEndMs));
@@ -4469,6 +4513,8 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     };
 
     private void stopInternal(boolean resetState) {
+        deferredVideoDecoderFailure = null;
+        initialVideoRecoverySeek = false;
         cancelProtectedVod();
         clearVodQueueEventFence();
         restoreHlsAdBoundary();
@@ -5617,6 +5663,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             PlaybackTrace.log("mpv", playbackTraceId,
                     "seek-latch action=release targetMs=%d observedMs=%d",
                     targetPositionMs, observedPositionMs);
+            replayDeferredVideoDecoderFailure();
         }
         return resolvedPositionMs;
     }
