@@ -211,6 +211,15 @@ public class MpvPlayerEngine implements PlayerEngine {
     @Override
     public void setDecode(int decode) {
         this.decode = decode;
+        automaticRecoveryOptions = java.util.Map.of();
+        if (player != null) player.setPreparedVodDecoderOptions(automaticRecoveryOptions);
+    }
+
+    private java.util.Map<String, String> automaticRecoveryOptions = java.util.Map.of();
+
+    public void beginAutomaticSoftwareRecovery() {
+        automaticRecoveryOptions = player.decoderOptionsForNextItem();
+        decode = SOFT;
     }
 
     @Override
@@ -230,6 +239,14 @@ public class MpvPlayerEngine implements PlayerEngine {
             case HARDWARE -> HARD;
             default -> requested;
         };
+    }
+
+    public boolean isHardwareOutputEligible() {
+        return hardwareOutputEligible(decode, player.getObservedHwdecCurrent(), player.hasObservedHwdecCurrent());
+    }
+
+    static boolean hardwareOutputEligible(int requested, String hwdec, boolean observed) {
+        return requested == HARD && decodeModeForDisplay(requested, hwdec, observed) == HARD;
     }
 
     @Override
@@ -315,8 +332,10 @@ public class MpvPlayerEngine implements PlayerEngine {
             return VodAdvanceResult.REJECTED;
         }
         if (!acceptedTransport.beginLocalProxyTransition() || !acceptedTransport.activateLocalProxy()) return VodAdvanceResult.REJECTED;
-        vodOwnership.advance(reserved, player::cancelProtectedVod, () -> start(next, 0, true, item),
-                player::failPreparedVodStart);
+        vodOwnership.advance(reserved, player::cancelProtectedVod, () -> {
+            if (player.usePreparedVodDecoderOptions()) decode = HARD;
+            start(next, 0, true, item);
+        }, player::failPreparedVodStart);
         return VodAdvanceResult.STARTED;
     }
 
@@ -349,6 +368,7 @@ public class MpvPlayerEngine implements PlayerEngine {
         retriedFormat = false;
         player.setPlaybackTraceId(next.getPlaybackTraceId());
         player.completeProtectedVod(mediaId, transport);
+        if (player.hasPreparedVodDecoderOptions()) decode = HARD;
         return true;
     }
 
@@ -1205,6 +1225,7 @@ public class MpvPlayerEngine implements PlayerEngine {
 
     private MpvPlayer buildPlayer(Player.Listener listener) {
         MpvPlayer player = new MpvPlayer(App.get(), buildConfig());
+        player.setPreparedVodDecoderOptions(automaticRecoveryOptions);
         player.setInitialOsdSurfaceRequested(initialSubtitleSurfaceRequested);
         player.setInitialTrackSelectionGateRequested(
                 initialSubtitleSurfaceRequested);

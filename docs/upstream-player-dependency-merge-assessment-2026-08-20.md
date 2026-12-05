@@ -9,6 +9,8 @@
 
 - 2026-12-02 `P13` [MPV Vulkan 能力分层与 OpenGL 回退](P13-mpv-vulkan-capabilities.md)：已批准当前依赖＋真实能力检测；普通1.2限显式选择，旧系统回退OpenGL，现有DV严格1.3门槛保持。guard `P13-mpv-vulkan-capabilities`，实施中；不改既有MPV/FFmpeg/libplacebo资产。
 
+- 2026-12-02 `P13` [MPV Vulkan 能力分层与 OpenGL 回退](P13-mpv-vulkan-capabilities.md)：已批准当前依赖＋真实能力检测；普通1.2限显式选择，旧系统回退OpenGL，现有DV严格1.3门槛保持。guard `P13-mpv-vulkan-capabilities`，实施中；不改既有MPV/FFmpeg/libplacebo资产。
+
 - 2026-12-02 移动端音频交互适配。[手机音频小窗](MOBILE-AUDIO-MINI-player.md)
 
 - 2026-12-05 `AV-DIAG-01` [输入指纹与MPV加载时序补强](AV-DIAG-01-playback-diagnostics.md#18-输入指纹与mpv加载时序补强2026-12-05)：用户批准App诊断实施；基线 `9b769c3bcfd133f8dc902f7391b7d25f8cb5cdab`，guard `AV-DIAG-01-INPUT-LOAD`。App诊断已实现，40项定向测试、Leanback arm64 Debug构建及Mobile Java编译通过；不改native/播放策略，未安装/推送，不声称原播放故障已修复。本guard原子提交和恢复tag收尾。

@@ -532,6 +532,17 @@ public class PlayerManager implements ParseCallback {
                         .SHARED_PROFILE_AB_VALIDATION));
     }
 
+    private void onPlaybackTimeout() {
+        completeIjkBufferManagedReload(
+                false, "timeout", SystemClock.elapsedRealtime(), true);
+        if (retryLutWarmupByRefresh("timeout")) return;
+        if (retryMpvDv7P81FirstFrameTimeout()) return;
+        if (retryMpvVulkanBackendTimeout()) return;
+        if (retryMpvVulkanToOpenGl("vulkan-first-frame-timeout", false, true)) return;
+        if (retryExoDv7FirstFrameTimeout()) return;
+        callback.onError(ResUtil.getString(R.string.error_play_timeout));
+    }
+
     private void resetLutRuntimeState(String reason, boolean clearEngineEffects) {
         lutApplySeq++;
         if (clearEngineEffects && engine != null && engine.supportsNativeLut()) {
@@ -620,6 +631,7 @@ public class PlayerManager implements ParseCallback {
             return com.github.aiyingshi.osc.tv.player.engine.PlayerEngine.VodAdvanceResult.REJECTED;
         var result = engine.advancePreparedVod(next, mediaId, transport);
         if (result == com.github.aiyingshi.osc.tv.player.engine.PlayerEngine.VodAdvanceResult.STARTED) {
+            beginPreparedMpvItem();
             spec = next;
             bindPlaybackTrace();
             initTrack = false;
@@ -633,12 +645,18 @@ public class PlayerManager implements ParseCallback {
         boolean committed = engine instanceof com.github.aiyingshi.osc.tv.player.engine.MpvPlayerEngine mpv ? mpv.commitProtectedVod(next, mediaId)
                 : engine.commitVodPlaylistItem(next, mediaId);
         if (!committed) return false;
-        if (engine instanceof MpvPlayerEngine) mpvSoftwareFallback.beginItem();
+        beginPreparedMpvItem();
         spec = next;
         bindPlaybackTrace();
         initTrack = false;
         applySubtitleStyle();
         return true;
+    }
+
+    private void beginPreparedMpvItem() {
+        if (!(engine instanceof MpvPlayerEngine)) return;
+        if (engine.isHard()) mpvSoftwareFallback.restoreHardwareForNewItem();
+        mpvSoftwareFallback.beginItem();
     }
 
     public void cancelPreparedVod(Player expected) {
@@ -6245,7 +6263,7 @@ public void resetTrack(int type) {
                 && videoDetails.dolbyVisionProfile() == 7
                 && mpv.isDv7Hdr10Active();
         MpvAutoOutputPolicy.Decision decision = MpvAutoOutputPolicy.evaluate(
-                width, height, engine.isHard(),
+                width, height, mpv.isHardwareOutputEligible(),
                 Util.isLeanback(), lutOrFilterActive, customGpuProcessing,
                 dolbyVisionSupport,
                 dolbyVision ? videoDetails.dolbyVisionProfile() : C.INDEX_UNSET,
@@ -6260,7 +6278,7 @@ public void resetTrack(int type) {
         MpvAutoRenderPolicy.Decision renderDecision = MpvAutoRenderPolicy.evaluate(
                 PlaybackPerformanceSetting.isAuto(
                         PlayerSetting.MPV, PlaybackPerformanceCatalog.MPV_RENDER),
-                engine.isHard(), dolbyVisionProfile, dolbyVisionSupport,
+                mpv.isHardwareOutputEligible(), dolbyVisionProfile, dolbyVisionSupport,
                 MPVLib.isBundledVulkanEnabled(App.get()),
                 MPVLib.isDeviceVulkan13Capable(App.get()),
                 currentlyVulkan, mpvAutoVulkanDisabledForItem,
@@ -6320,7 +6338,7 @@ public void resetTrack(int type) {
                         List.of(
                                 PlaybackTelemetry.DecisionInput.number("width", width, PlaybackAutoContext.ValueSource.PLAYER_CALLBACK, PlaybackAutoContext.Confidence.HIGH),
                                 PlaybackTelemetry.DecisionInput.number("height", height, PlaybackAutoContext.ValueSource.PLAYER_CALLBACK, PlaybackAutoContext.Confidence.HIGH),
-                                PlaybackTelemetry.DecisionInput.bool("hard_decode", engine.isHard(), PlaybackAutoContext.ValueSource.PLAYBACK_REQUEST, PlaybackAutoContext.Confidence.HIGH),
+                                PlaybackTelemetry.DecisionInput.bool("hard_decode", mpv.isHardwareOutputEligible(), PlaybackAutoContext.ValueSource.PLAYBACK_REQUEST, PlaybackAutoContext.Confidence.HIGH),
                                 PlaybackTelemetry.DecisionInput.bool("leanback", Util.isLeanback(), PlaybackAutoContext.ValueSource.SYSTEM_API, PlaybackAutoContext.Confidence.HIGH),
                                 PlaybackTelemetry.DecisionInput.bool("tracks_ready", tracksReady, PlaybackAutoContext.ValueSource.PLAYER_CALLBACK, PlaybackAutoContext.Confidence.HIGH),
                                 PlaybackTelemetry.DecisionInput.bool("early_evaluation", earlyEvaluation, PlaybackAutoContext.ValueSource.PLAYER_MANAGER, PlaybackAutoContext.Confidence.HIGH),
@@ -6535,7 +6553,7 @@ public void resetTrack(int type) {
                 "action=software-once reason=%s position=%d", message,
                 MpvSoftwareFallbackPolicy.resumePositionMs(
                         player.getCurrentPosition(), pendingInitialStartPositionMs));
-        engine.setDecode(PlayerEngine.SOFT);
+        mpv.beginAutomaticSoftwareRecovery();
         return rebuildAndRestartMpv(false, "video-decode-software-once");
     }
 
@@ -8183,7 +8201,8 @@ public void resetTrack(int type) {
     private boolean allowsMpvVideoRecovery(MpvPlayerEngine mpv) {
         return mpv.isHard() && PlaybackPerformanceSetting.isDecoderFallbackEnabled()
                 && !isDv7NativeAttemptRequested() && !mpv.isDv7P81Active() && !mpv.isDv7FelOutputEnabled()
-                && !mpvHlsManagedReload;
+                && !mpvHlsManagedReload && player instanceof MpvPlayer mpvPlayer
+                && mpvPlayer.canRecoverVideoDecode();
     }
 
     private boolean recoverMpvDecoderInitialization(PlaybackException error) {
@@ -8192,18 +8211,19 @@ public void resetTrack(int type) {
                 || error.getMessage() == null || !error.getMessage().startsWith(MpvPlayer.ERROR_VIDEO_DECODER_INIT_FAILED)) return false;
         boolean eligible = allowsMpvVideoRecovery(mpv) && player.getPlayWhenReady();
         if (!mpvVideoOutputRecovery.claimDecoderFailure(spec, eligible, mpv.hasSubmittedVideoFrame())) return false;
-        recoverMpvSoftwareOutput(mpv, "terminal-video-decoder-init");
-        return true;
+        return recoverMpvSoftwareOutput(mpv, "terminal-video-decoder-init");
     }
 
-    private void recoverMpvSoftwareOutput(MpvPlayerEngine mpv, String reason) {
+    private boolean recoverMpvSoftwareOutput(MpvPlayerEngine mpv, String reason) {
+        if (!mpvSoftwareFallback.claim()) return false;
         App.removeCallbacks(mpvVideoOutputRunnable);
         hardDecodeSwitchRetryArmed = false;
         softDecodeFallbackAttempted = true;
         PlaybackTrace.log("switch-decode", playbackTrace.current(),
                 "auto software mode: reason=%s preserve media position=%d", reason, getPosition());
-        mpv.setDecode(PlayerEngine.SOFT);
+        mpv.beginAutomaticSoftwareRecovery();
         rebuildAndRestartMpv(false, reason);
+        return true;
     }
 
     private void scheduleMpvVideoOutputCheck() {
