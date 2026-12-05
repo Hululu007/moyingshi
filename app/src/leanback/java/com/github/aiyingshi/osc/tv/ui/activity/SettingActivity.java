@@ -327,10 +327,11 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Sit
      */
     private void onCacheClear(View view) {
         if (!CachePolicyStore.isManagementEnabled()) {
-            FileUtil.clearCache(new Callback() {
+            FileUtil.clearCache(false, new Callback() {
                 @Override
                 public void success() {
                     setCacheText();
+                    Notify.show("已安全清理缓存（观看记录、登录态与插件已保留）");
                 }
             });
             return;
