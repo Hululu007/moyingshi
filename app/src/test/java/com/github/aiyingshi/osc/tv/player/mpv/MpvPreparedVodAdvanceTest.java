@@ -4,6 +4,8 @@ import androidx.media3.mpvplayer.MpvPlayer;
 import androidx.media3.mpvplayer.VodMpvQueueTransport;
 import com.github.aiyingshi.osc.tv.api.SiteApi;
 import com.github.aiyingshi.osc.tv.bean.Result;
+import com.github.aiyingshi.osc.tv.player.PlayerManager;
+import com.github.aiyingshi.osc.tv.player.mpv.MpvSoftwareFallbackPolicy;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -17,6 +19,7 @@ import okhttp3.HttpUrl;
 
 import static org.junit.Assert.*;
 
+@org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner.class)
 @org.robolectric.annotation.Config(sdk = 28, manifest = org.robolectric.annotation.Config.NONE,
         application = android.app.Application.class)
@@ -50,6 +53,23 @@ public class MpvPreparedVodAdvanceTest {
         set(transport, "active", new HashSet<>());
         set(transport, "variantAdTimelines", new java.util.concurrent.ConcurrentHashMap<>());
         set(transport, "playbackUrl", "http://127.0.0.1:12345/mpv-vod-queue/01234567-1234-1234-1234-0123456789ab/index.mp4");
+    }
+
+    @Test
+    public void vulkanFallbackRejectsPreparedAdvanceWithoutCallingEngineOrConsumingLease() throws Exception {
+        PlayerManager manager = allocate(PlayerManager.class);
+        RecordingMpvPlayerEngine recording = allocate(RecordingMpvPlayerEngine.class);
+        set(manager, "engine", recording);
+        set(manager, "mpvSoftwareFallback", new MpvSoftwareFallbackPolicy());
+        set(manager, "mpvVulkanOpenGlFallbackForItem", true);
+
+        assertEquals(PlayerEngine.VodAdvanceResult.REJECTED,
+                manager.advancePreparedVod(next, "next", transport));
+        assertEquals("prepared MPV advance must be rejected before engine ownership transfer",
+                0, recording.calls);
+        assertNull("rejected queue transport must remain unclaimed", recording.receivedTransport);
+        assertEquals("rejected queue transport must remain open", false, field(transport, "closed"));
+        assertEquals("no prepared lease may be closed on rejection", 0, closes.get());
     }
 
     @Test
@@ -629,6 +649,21 @@ public class MpvPreparedVodAdvanceTest {
             set(disabled, "recoveryVideoTrack", true);
             assertFalse("explicit configuration veto survives native direct safety isolation", disabled.canRecoverVideoDecode());
         } finally { disabled.release(); }
+    }
+
+    private static final class RecordingMpvPlayerEngine extends MpvPlayerEngine {
+        private int calls;
+        private VodMpvQueueTransport receivedTransport;
+
+        RecordingMpvPlayerEngine() { super(0, false, null, null); }
+
+        @Override
+        public PlayerEngine.VodAdvanceResult advancePreparedVod(PlaySpec next, String mediaId,
+                VodMpvQueueTransport transport) {
+            calls++;
+            receivedTransport = transport;
+            return PlayerEngine.VodAdvanceResult.REJECTED;
+        }
     }
 
     private static Object field(Object target, String name) throws Exception {

@@ -2628,7 +2628,6 @@ public class NextEpisodeMediaSourceDeviceTest {
     }
 
     private static boolean preparedPageDraftReady(com.github.aiyingshi.osc.tv.ui.activity.VideoActivity page) {
-    private static boolean preparedPageDraftReady(com.github.aiyingshi.osc.tv.ui.activity.VideoActivity page) {
         try {
             var field = page.getClass().getDeclaredField("mNextEpisodePreload"); field.setAccessible(true);
             var target = page.getClass().getDeclaredMethod("nextEpisodePreloadTarget"); target.setAccessible(true);

@@ -29,7 +29,7 @@
 - 最终视图树 /tmp/webhtv-layout-after-same-scene-tree.txt：控制栏 VISIBLE；左右条分别为 14,667–946,667 和 974,667–1906,667，宽 932、top 667，与旧版一致。显隐与方向通过主线程调用现有 onPaused/onRotate/hideControl/showControl 方法完成；临时调试探针仅在 /tmp，结束后断开调试并移除 adb 转发，未加入应用。
 - 画面证据 /tmp/webhtv-layout-before-controls.png 与 /tmp/webhtv-layout-after-final-paused.png 为同设备、1920×1080、同主题横屏暂停；但前后是第3/第5集不同帧，且截图未可靠显示自定义按钮，不能当作按钮外观或像素级同场景比较。暂停旋转后的首张截图有旧渲染残留，播放后再暂停画面恢复正常，最终截图保留恢复状态。
 - 独立审查：生产差异仅左右条各自的 width/topMargin 比较；尺寸/方向/显隐公式、其它 LayoutParams、PiP 和播放器代码未改。7 项真实 View 回归覆盖单侧变化、测量高度、视口变化和原有早退边界；git diff --check 通过。没有发现本次代码引入的待修缺陷。
-- 复核命令：bash ./gradlew -I /tmp/webhtv-c136-tests.init.gradle :app:testMobileArm64_v8aDebugUnitTest --tests com.fongmi.android.tv.ui.activity.VideoActivityCustomButtonLayoutTest :app:assembleMobileArm64_v8aDebug --console=plain。临时 init 复用本机既有的 Robolectric Conscrypt OFF 环境规避，无依赖改动。
+- 复核命令：bash ./gradlew -I /tmp/webhtv-c136-tests.init.gradle :app:testMobileArm64_v8aDebugUnitTest --tests com.github.aiyingshi.osc.tv.ui.activity.VideoActivityCustomButtonLayoutTest :app:assembleMobileArm64_v8aDebug --console=plain。临时 init 复用本机既有的 Robolectric Conscrypt OFF 环境规避，无依赖改动。
 
 ## beta 集成交付（2026-12-05）
 

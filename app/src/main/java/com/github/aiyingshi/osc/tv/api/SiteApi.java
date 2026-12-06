@@ -361,7 +361,7 @@ public class SiteApi {
         Site site = VodConfig.get().getSite(key);
         Result preparedResult = prepared == null ? null : Result.fromJson(prepared.raw());
         LocalProxyPreloadPolicy.Origin proxyOrigin = prepared == null ? null : LOCAL_PROXY_RAW.get(prepared);
-        boolean usePrepared = prepared != null && PreloadSetting.isNextEpisodePreload()
+        boolean usePrepared = prepared != null && !PUSH.equals(key) && PreloadSetting.isNextEpisodePreload()
                 && prepared.matches(site, key, flag, id, playerType)
                 && (proxyOrigin != null && isPreparedLocalProxyOrigin(prepared, proxyOrigin)
                 || isSafeRawPreparedResult(preparedResult, flag));
@@ -371,13 +371,9 @@ public class SiteApi {
         if (site.getType() == 3) {
             String fallbackReason;
             try {
-                String playerContent;
-                if (usePrepared) {
-                    site.recent();
-                    playerContent = prepared.raw();
-                } else {
-                    playerContent = site.recent().spider().playerContent(flag, requestId, VodConfig.get().getFlags());
-                }
+                site.recent();
+                String playerContent = usePrepared ? prepared.raw()
+                        : site.recent().spider().playerContent(flag, requestId, VodConfig.get().getFlags());
                 SpiderDebug.log("player", playerContent);
                 Result result = Result.fromJson(playerContent);
                 PlaybackInputDiagnostics.source(result, usePrepared ? PlaybackInputDiagnostics.Branch.PREPARED_SPIDER : PlaybackInputDiagnostics.Branch.SPIDER);
@@ -388,12 +384,12 @@ public class SiteApi {
                     result.setUrl(source.fetch(result, playerType));
                     result.setHeader(site.getHeader());
                     result.setKey(key);
+                    PlaybackInputDiagnostics.processed(result);
                     if (usePrepared) {
                         if (!isDirectPreparedResult(result, flag)) { releaseLocalProxyPrepared(prepared); return playerContent(key, flag, id, playerType, null); }
                         adoptLocalProxyPrepared(prepared);
                         if (com.github.aiyingshi.osc.tv.BuildConfig.DEBUG) android.util.Log.i("E-SP14-RESOLVE", "candidate_consumed");
                     }
-                    PlaybackInputDiagnostics.processed(result);
                     return result;
                 }
             } catch (Exception e) {
@@ -401,6 +397,7 @@ public class SiteApi {
                 if (PUSH.equals(key)) fallbackReason = e.getMessage();
                 else throw e;
             }
+            if (usePrepared) releaseLocalProxyPrepared(prepared);
             return fallbackPushPlayer(flag, requestId, playerType, fallbackReason, source);
         } else if (site.getType() == 4) {
             String fallbackReason;
@@ -408,20 +405,20 @@ public class SiteApi {
                 String playerContent = usePrepared ? prepared.raw() : call(site, typeFourPlayerParams(flag, requestId));
                 SpiderDebug.log("player", playerContent);
                 Result result = Result.fromJson(playerContent);
-            PlaybackInputDiagnostics.source(result, usePrepared ? PlaybackInputDiagnostics.Branch.PREPARED_API : PlaybackInputDiagnostics.Branch.API);
+                PlaybackInputDiagnostics.source(result, usePrepared ? PlaybackInputDiagnostics.Branch.PREPARED_API : PlaybackInputDiagnostics.Branch.API);
                 if (shouldFallbackPushSiteResult(key, result)) {
                     fallbackReason = result == null ? "" : result.getMsg();
                 } else {
                     if (result.getFlag().isEmpty()) result.setFlag(flag);
                     result.setUrl(source.fetch(result, playerType));
                     result.setHeader(site.getHeader());
+                    PlaybackInputDiagnostics.processed(result);
                     if (usePrepared) {
                         if (!isDirectPreparedResult(result, flag)) { releaseLocalProxyPrepared(prepared); return playerContent(key, flag, id, playerType, null); }
                         adoptLocalProxyPrepared(prepared);
                         result.setKey(key);
                         if (com.github.aiyingshi.osc.tv.BuildConfig.DEBUG) android.util.Log.i("E-SP14-RESOLVE", "candidate_consumed");
                     }
-                    PlaybackInputDiagnostics.processed(result);
                     return result;
                 }
             } catch (Exception e) {
@@ -429,6 +426,7 @@ public class SiteApi {
                 if (PUSH.equals(key)) fallbackReason = e.getMessage();
                 else throw e;
             }
+            if (usePrepared) releaseLocalProxyPrepared(prepared);
             return fallbackPushPlayer(flag, requestId, playerType, fallbackReason, source);
         } else {
             Result result = new Result();

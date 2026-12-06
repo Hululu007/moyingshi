@@ -167,7 +167,8 @@ public final class NextEpisodePreload {
             inputs = new AutoPreloadPolicy.Inputs(inputs.session(), true, inputs.route(), inputs.bufferedMs(),
                     inputs.mediaBitrateBitsPerSecond(), inputs.rebufferCount(), inputs.loading(), inputs.trend(),
                     inputs.throughput(), AutoPreloadPolicy.SystemEvidence.capture(context.device(), now),
-                    inputs.memoryPreloadPaused(), inputs.preloadActive(), inputs.nowElapsedMs());
+                    inputs.memoryPreloadPaused(), inputs.preloadActive(), inputs.foregroundEofRecoveryAgeMs(),
+                    inputs.nowElapsedMs());
         }
         if (firstFrame && ready && duration > 0 && Float.isFinite(speed) && speed > 0) autoObservedPlayable = true;
         var auto = autoObservedPlayable

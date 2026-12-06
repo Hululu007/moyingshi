@@ -128,10 +128,15 @@ public class VodEpisodeQueueExplicitTest {
         ReflectionHelpers.setField(page, "mVodEpisodeQueue", queue);
         var client = new okhttp3.OkHttpClient();
         var active = client.newCall(new okhttp3.Request.Builder().url("https://fixture.test/current-danmaku.xml").build());
-        ReflectionHelpers.setField(page, "mAutoDanmakuCall", active);
+        var owned = ReflectionHelpers.callConstructor(com.github.aiyingshi.osc.tv.api.DanmakuApi.OwnedSearch.class,
+                ReflectionHelpers.ClassParameter.from(String.class, "current-episode"));
+        java.util.Set<okhttp3.Call> calls = ReflectionHelpers.getField(owned, "calls");
+        calls.add(active);
+        ReflectionHelpers.setField(page, "mAutoDanmakuCall", owned);
         ReflectionHelpers.callInstanceMethod(page, "setPlayer", ReflectionHelpers.ClassParameter.from(Result.class, stale));
         assertFalse("a rejected old result must not cancel current episode work", active.isCanceled());
-        assertSame(active, ReflectionHelpers.getField(page, "mAutoDanmakuCall"));
+        assertTrue("the current search retains its retry rights", owned.canRetry());
+        assertSame(owned, ReflectionHelpers.getField(page, "mAutoDanmakuCall"));
     }
 
     @Test public void rawOnlyResultSurvivesAnInapplicableMpvProjectionClaim() throws Exception {

@@ -103,27 +103,17 @@ def redirect(url, timeout=REDIRECT_TIMEOUT, maxHops=REDIRECT_MAX_HOPS, verify=Tr
     raise ValueError(f'too many redirects (limit {maxHops})')
 
 
-def spider_with_version(cache, api, file_name=None):
-    name = file_name or os.path.basename(api)
+def spider_with_version(cache, source, file_name=None):
+    name = file_name or os.path.basename(source)
     path = cache + '/' + name
-    download(path, api)
-    name = name.split('.')[0]
-    with open(path, "rb") as source:
-        snapshot = source.read()
-    code = compile(snapshot, path, "exec")
-    spec = spec_from_loader(name, SourceFileLoader(name, path))
-    previous = sys.modules.get(name)
-    module = previous if previous is not None else module_from_spec(spec)
-    sys.modules[name] = module
-    try:
-        exec(code, module.__dict__)
-        return module.Spider(), hashlib.sha256(snapshot).hexdigest()
-    except BaseException:
-        if previous is None:
-            sys.modules.pop(name, None)
-        else:
-            sys.modules[name] = previous
-        raise
+    snapshot = textwrap.dedent(source).encode()
+    writeFile(path, snapshot)
+    instance, owner = spider(cache, source, name)
+    instance._webhtv_entry_owner = owner
+    return instance, hashlib.sha256(snapshot).hexdigest()
+
+def spider_entry_owner(instance):
+    return getattr(instance, '_webhtv_entry_owner', None)
 
 
 def spider_from_snapshot(cache, snapshot, file_name):
@@ -138,7 +128,9 @@ def spider_from_snapshot(cache, snapshot, file_name):
     sys.modules[name] = module
     try:
         exec(code, module.__dict__)
-        return module.Spider()
+        instance = module.Spider()
+        instance._webhtv_entry_owner = (name, module)
+        return instance
     except BaseException:
         sys.modules.pop(name, None)
         raise

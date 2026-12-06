@@ -532,17 +532,6 @@ public class PlayerManager implements ParseCallback {
                         .SHARED_PROFILE_AB_VALIDATION));
     }
 
-    private void onPlaybackTimeout() {
-        completeIjkBufferManagedReload(
-                false, "timeout", SystemClock.elapsedRealtime(), true);
-        if (retryLutWarmupByRefresh("timeout")) return;
-        if (retryMpvDv7P81FirstFrameTimeout()) return;
-        if (retryMpvVulkanBackendTimeout()) return;
-        if (retryMpvVulkanToOpenGl("vulkan-first-frame-timeout", false, true)) return;
-        if (retryExoDv7FirstFrameTimeout()) return;
-        callback.onError(ResUtil.getString(R.string.error_play_timeout));
-    }
-
     private void resetLutRuntimeState(String reason, boolean clearEngineEffects) {
         lutApplySeq++;
         if (clearEngineEffects && engine != null && engine.supportsNativeLut()) {
@@ -627,7 +616,8 @@ public class PlayerManager implements ParseCallback {
 
     public com.github.aiyingshi.osc.tv.player.engine.PlayerEngine.VodAdvanceResult advancePreparedVod(
             PlaySpec next, String mediaId, @Nullable androidx.media3.mpvplayer.VodMpvQueueTransport transport) {
-        if (engine == null || next == null || mediaId == null)
+        if (engine == null || next == null || mediaId == null
+                || engine instanceof MpvPlayerEngine && mpvVulkanOpenGlFallbackForItem)
             return com.github.aiyingshi.osc.tv.player.engine.PlayerEngine.VodAdvanceResult.REJECTED;
         var result = engine.advancePreparedVod(next, mediaId, transport);
         if (result == com.github.aiyingshi.osc.tv.player.engine.PlayerEngine.VodAdvanceResult.STARTED) {

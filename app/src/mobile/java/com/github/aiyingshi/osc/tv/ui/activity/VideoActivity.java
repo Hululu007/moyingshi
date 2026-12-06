@@ -1637,6 +1637,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private String nextEpisodePreloadBlockReason() {
+        if (isOriginSession()) return "origin_session";
+        if (mShortDramaQueueSessionActive) return "short_drama_session";
         if (!com.github.aiyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()) return "disabled";
         if (!mNextEpisodePreloadForeground) return "background";
         if (isInPictureInPictureMode()) return "picture_in_picture";
@@ -2741,9 +2743,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private NextEpisodePreload.Target logicalVodQueueTarget() {
         Flag flag = getFlag();
         Episode current = getEpisode();
-        Episode next = getAdjacentEpisode(1);
+        Episode next = getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1);
         return flag == null || current == null || next == null || next.isSelected()
-                || next.getUrl().isEmpty() ? null
+                || next.getUrl().isEmpty() || hasShortDramaStoredPosition(next) ? null
                 : new NextEpisodePreload.Target(getHistoryKey(), getKey(), flag.getFlag(), current.getUrl(),
                         getEpisodePlayFlag(flag, next), next.getUrl());
     }
@@ -2769,7 +2771,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                 owner.hasRenderedVodFrame(), owner.takeNextEpisodeSeekPending());
         var draft = canCommitVodEpisodeQueue(target) ? mNextEpisodePreload.peekPlaylistResult(nativePlayer, target, now) : null;
         mVodEpisodeQueue.offer(owner, mHistory.getEnding() > 0 ? null : target, draft,
-                draft == null ? null : buildMetadata().buildUpon().setSubtitle(getAdjacentEpisode(1).getName()).build());
+                draft == null ? null : buildMetadata().buildUpon().setSubtitle(getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1).getName()).build());
     }
 
     private boolean canCommitVodEpisodeQueue(NextEpisodePreload.Target target) {
@@ -2787,7 +2789,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         resetNextEpisodePreload();
         if (!moved) { onRefresh(); return; }
         saveVodQueuePredecessor(cutover);
-        Episode next = getAdjacentEpisode(1);
+        Episode next = getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1);
         Flag flag = getFlag();
         if (next == null || flag == null) return;
         mFlagAdapter.toggle(next);
@@ -2803,6 +2805,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         PlaybackEventCollector.get().updateHistory(mHistory);
         PlaybackEventCollector.get().onStop(null);
         if (!Setting.isIncognito()) {
+            saveShortDramaEpisodeProgress(getEpisode(), cutover.predecessorPosition(), cutover.predecessorDuration());
             mHistory.setCreateTime(System.currentTimeMillis());
             saveHistorySnapshot(false);
         }
@@ -2810,7 +2813,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void applyVodEpisodeQueue(com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue.Cutover cutover) {
         Flag flag = getFlag();
-        Episode next = getAdjacentEpisode(1);
+        Episode next = getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1);
         if (flag == null || next == null || mViewModel == null) {
             fallbackVodEpisodeQueue(cutover, true);
             return;
@@ -3260,7 +3263,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                 return;
             }
         } else if (prepared == null) mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
-        else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), prepared);
+        else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel(), prepared);
         mBinding.control.title.setSelected(true);
         updateHistory(episode);
         showProgress();

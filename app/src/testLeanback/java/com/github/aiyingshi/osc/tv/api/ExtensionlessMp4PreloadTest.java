@@ -990,7 +990,7 @@ public class ExtensionlessMp4PreloadTest {
         java.util.function.BiFunction<Long, Integer, Object> sample = (now, rebuffer) -> {
             try { return ic.newInstance(PlaybackAutoContextStore.process().snapshot().session(), true,
                     com.github.aiyingshi.osc.tv.player.PlaybackRoute.DIRECT_REMOTE_HTTP, Long.MAX_VALUE, 0L,
-                    rebuffer, false, null, null, null, false, false, now); }
+                    rebuffer, false, null, null, null, false, false, Long.MAX_VALUE, now); }
             catch (Exception failure) { throw new AssertionError(failure); }
         };
         var policy = pc.newInstance();
@@ -1001,11 +1001,11 @@ public class ExtensionlessMp4PreloadTest {
         assertTrue(enabled.apply(evaluate.invoke(policy, sample.apply(16_000L,1))));
         var denied = ic.newInstance(PlaybackAutoContextStore.process().snapshot().session(), true,
                 com.github.aiyingshi.osc.tv.player.PlaybackRoute.DIRECT_REMOTE_HTTP, Long.MAX_VALUE, 0L,
-                1, false, null, null, null, true, false, 20_000L);
+                1, false, null, null, null, true, false, Long.MAX_VALUE, 20_000L);
         assertFalse("known memory denial defeats full-tail exception", enabled.apply(evaluate.invoke(policy, denied)));
         var mismatch = ic.newInstance(PlaybackAutoContextStore.process().snapshot().session(), false,
                 com.github.aiyingshi.osc.tv.player.PlaybackRoute.DIRECT_REMOTE_HTTP, Long.MAX_VALUE, 0L,
-                1, false, null, null, null, false, false, 40_000L);
+                1, false, null, null, null, false, false, Long.MAX_VALUE, 40_000L);
         assertFalse("foreign session is never normalized into admission", enabled.apply(evaluate.invoke(policy, mismatch)));
         Class<?> systemClass = Class.forName(policyClass.getName() + "$SystemEvidence");
         var sc = systemClass.getDeclaredConstructors()[0]; sc.setAccessible(true);
@@ -1013,7 +1013,7 @@ public class ExtensionlessMp4PreloadTest {
                 com.github.aiyingshi.osc.tv.player.PlaybackAutoContext.PowerState.POWER_SAVE,false,null);
         var powerDenied = ic.newInstance(PlaybackAutoContextStore.process().snapshot().session(), true,
                 com.github.aiyingshi.osc.tv.player.PlaybackRoute.DIRECT_REMOTE_HTTP, Long.MAX_VALUE, 0L,
-                1, false, null, null, system, false, false, 60_000L);
+                1, false, null, null, system, false, false, Long.MAX_VALUE, 60_000L);
         assertFalse("known power system denial defeats full tail", enabled.apply(evaluate.invoke(policy, powerDenied)));
     }
 

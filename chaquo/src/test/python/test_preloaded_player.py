@@ -38,7 +38,7 @@ class Spider:
 '''
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "known.py"
-            foreground = app.spider(directory, source, "known.py")
+            foreground, owner = app.spider(directory, source, "known.py")
             foreground.init("foreground")
             self.assertEqual(1, foreground.playerContent("f", "a", [])["counter"])
             before = set(sys.modules)
@@ -47,7 +47,7 @@ class Spider:
             self.assertEqual(before, set(sys.modules))
             self.assertEqual(2, foreground.playerContent("f", "a", [])["counter"])
             self.assertEqual(source, path.read_text())
-            sys.modules.pop("known", None)
+            app._unregister_entry(owner)
 
 
     def test_declared_local_proxy_is_rejected_before_script_execution(self):
@@ -78,19 +78,21 @@ class Spider:
             instance, version = app.spider_with_version(directory, second, 'same_version.py')
             self.assertEqual(2, instance.marker)
             self.assertEqual(hashlib.sha256(second.encode()).hexdigest(), version)
-            sys.modules.pop('same_version', None)
+            app._unregister_entry(app.spider_entry_owner(instance))
 
 
-    def test_legacy_loader_retains_named_module_globals_when_disabled(self):
+    def test_loader_preserves_local_entry_isolation_when_tracking_disabled(self):
         app = load_app()
         script = "if 'seen' not in globals():\n    seen = []\nclass Spider:\n    tokens = seen\n"
         with tempfile.TemporaryDirectory() as directory:
-            first = app.spider(directory, script, 'legacy_state.py')
+            first, first_owner = app.spider(directory, script, 'legacy_state.py')
             first.tokens.append(1)
-            second = app.spider(directory, script, 'legacy_state.py')
-            self.assertIs(first.tokens, second.tokens)
-            self.assertEqual([1], second.tokens)
-            sys.modules.pop('legacy_state', None)
+            second, second_owner = app.spider(directory, script, 'legacy_state.py')
+            self.assertIsNot(first.tokens, second.tokens)
+            self.assertEqual([1], first.tokens)
+            self.assertEqual([], second.tokens)
+            app._unregister_entry(first_owner)
+            app._unregister_entry(second_owner)
 
 
 class ClientProxyWrapper:

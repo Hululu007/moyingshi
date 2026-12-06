@@ -1543,6 +1543,8 @@ private boolean runtimeSourceOnly;
     }
 
     private String nextEpisodePreloadBlockReason() {
+        if (isOriginSession()) return "origin_session";
+        if (mShortDramaQueueSessionActive) return "short_drama_session";
         if (!com.github.aiyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()) return "disabled";
         if (!mNextEpisodePreloadForeground) return "background";
         if (isInPictureInPictureMode()) return "picture_in_picture";
@@ -3066,9 +3068,9 @@ private boolean runtimeSourceOnly;
     private NextEpisodePreload.Target logicalVodQueueTarget() {
         Flag flag = getFlag();
         Episode current = getEpisode();
-        Episode next = flag == null ? null : getAdjacentEpisode(mHistory.isRevPlay() ? -1 : 1);
+        Episode next = flag == null ? null : getAdjacentEpisode(true);
         return flag == null || current == null || next == null || next.isSelected()
-                || next.getUrl().isEmpty() ? null
+                || next.getUrl().isEmpty() || hasShortDramaStoredPosition(next) ? null
                 : new NextEpisodePreload.Target(getHistoryKey(), getKey(), flag.getFlag(), current.getUrl(),
                         getEpisodePlayFlag(flag, next), next.getUrl());
     }
@@ -3128,6 +3130,7 @@ private boolean runtimeSourceOnly;
         PlaybackEventCollector.get().updateHistory(mHistory);
         PlaybackEventCollector.get().onStop(null);
         if (!Setting.isIncognito()) {
+            saveShortDramaEpisodeProgress(getEpisode(), cutover.predecessorPosition(), cutover.predecessorDuration());
             mHistory.setCreateTime(System.currentTimeMillis());
             saveHistorySnapshot(false);
         }
@@ -3660,7 +3663,7 @@ private boolean runtimeSourceOnly;
                 return;
             }
         } else if (prepared == null) mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
-        else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), prepared);
+        else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel(), prepared);
         mBinding.widget.title.setSelected(true);
         updateHistory(episode);
         showProgress();
