@@ -39,6 +39,10 @@
 
 ### 当前任务队列
 
+#### C-WEBDAV-FULL：当前项目全模块加密 WebDAV 同步（2026-12-06）
+
+- 唯一任务记录：[C-WEBDAV-FULL-encrypted-sync.md](C-WEBDAV-FULL-encrypted-sync.md)。用户明确当前项目、同级独立入口、全模块、冲突保护、端到端加密和仅前台自动；已完成组合回归与 TV 实机验证，不涉及播放器依赖或二进制更新。
+
 #### C-PLAYER-KERNEL-INTENT：自动回退后的新播放内核恢复（2026-12-04）
 
 - 用户批准补齐普通点播之外的直接起播入口；只借鉴 PR #583 `8adee4e6d0e8eabf3d2ec4f4eea8a094af49db7b` 的回退不粘滞意图，不整提交移植。

@@ -46,6 +46,8 @@ import com.github.aiyingshi.osc.tv.ui.dialog.WebHomeThemeDialog;
 import com.github.aiyingshi.osc.tv.utils.LoginStateSync;
 import com.github.aiyingshi.osc.tv.utils.Notify;
 import com.github.aiyingshi.osc.tv.utils.PermissionUtil;
+import com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog;
+import com.github.aiyingshi.osc.tv.web.ext.WebHomeExtensionRegistry;
 import com.github.catvod.crawler.SpiderDebug;
 import com.github.aiyingshi.osc.tv.web.ext.WebHomeExtensionRegistry;
 
@@ -122,6 +124,7 @@ public class SettingEnhanceActivity extends BaseActivity {
             setText();
             return true;
         });
+        mBinding.webdavSync.setOnClickListener(v -> WebDavSyncDialog.create().show(this));
     }
 
     private void reorderItems() {
@@ -133,6 +136,7 @@ public class SettingEnhanceActivity extends BaseActivity {
                 mBinding.gitCloud,
                 mBinding.remoteTrust,
                 mBinding.oneKeySync,
+                mBinding.webdavSync,
                 mBinding.loginState,
                 mBinding.shellProxy,
                 mBinding.shellProxyConfig,
