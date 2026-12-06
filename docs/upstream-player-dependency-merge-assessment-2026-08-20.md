@@ -42,6 +42,7 @@
 #### C-WEBDAV-FULL：当前项目全模块加密 WebDAV 同步（2026-12-06）
 
 - 唯一任务记录：[C-WEBDAV-FULL-encrypted-sync.md](C-WEBDAV-FULL-encrypted-sync.md)。用户明确当前项目、同级独立入口、全模块、冲突保护、端到端加密和仅前台自动；已完成组合回归与 TV 实机验证，不涉及播放器依赖或二进制更新。
+- C-WEBDAV-HTTP：已完成显式 HTTP 兼容，26 项定向回归与 TV ARM64 打包通过；记录见同一 WebDAV 任务文档。用户选择保留弹窗手势，不涉及播放器。
 
 #### C-PLAYER-KERNEL-INTENT：自动回退后的新播放内核恢复（2026-12-04）
 
