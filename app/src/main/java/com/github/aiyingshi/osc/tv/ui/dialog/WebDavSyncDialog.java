@@ -22,6 +22,7 @@ import com.github.aiyingshi.osc.tv.webdav.WebDavModule;
 import com.github.aiyingshi.osc.tv.webdav.WebDavRunResult;
 import com.github.aiyingshi.osc.tv.webdav.WebDavSettings;
 import com.github.aiyingshi.osc.tv.webdav.WebDavSyncManager;
+import com.github.aiyingshi.osc.tv.webdav.WebDavDiagnostic;
 import com.google.android.material.checkbox.MaterialCheckBox;
 import java.text.DateFormat;
 import java.util.Date;
@@ -161,14 +162,14 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         try {
             WebDavSettings.Options saved = WebDavSettings.get();
             java.util.List<String> learned = saved.modules.contains(WebDavModule.LOGIN_STATE)
-                    ? com.fongmi.android.tv.utils.LoginStateSync.learnedPathsStrict() : java.util.Collections.emptyList();
+                    ? com.github.aiyingshi.osc.tv.utils.LoginStateSync.learnedPathsStrict() : java.util.Collections.emptyList();
             if (needsFilePermission(saved.modules, learned, Setting.hasFileAccess())) {
                 int generation = viewGeneration;
                 String[] form = formState();
                 permissionPending = true;
                 setWorking(true);
                 binding.status.setText(R.string.webdav_permission_needed);
-                com.fongmi.android.tv.utils.PermissionUtil.requestFile(this, granted -> onFilePermission(generation, saved, form, granted, resolve));
+                com.github.aiyingshi.osc.tv.utils.PermissionUtil.requestFile(this, granted -> onFilePermission(generation, saved, form, granted, resolve));
                 return;
             }
         } catch (Exception unavailable) {
@@ -216,18 +217,23 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         binding.conflicts.removeAllViews(); binding.resolve.setVisibility(View.GONE);
     }
     private void render(WebDavRunResult result) {
+        android.content.Context context = binding.getRoot().getContext();
+        boolean complete = result.success && result.conflicts.isEmpty() && result.warnings.isEmpty();
+        String summary = context.getString(complete ? R.string.webdav_success : errorText(result.message));
+        if (result.diagnostic != null) summary += "\n" + diagnosticDetails(context, result.diagnostic);
+        String counts = result.countsConfirmed
+                ? context.getString(R.string.webdav_result, result.uploaded, result.downloaded, result.deleted)
+                : context.getString(R.string.webdav_result_unknown);
         if (!result.success && result.conflicts.isEmpty() && conflicts > 0
                 && !"WebDAV sync completed with warnings".equals(result.message)) {
-            binding.status.setText(errorText(result.message));
+            binding.status.setText(summary + "\n" + counts);
             return;
         }
         Map<String, WebDavConflict.Choice> previousChoices = new HashMap<>(choices);
         Map<String, String> previousVersions = new HashMap<>(conflictVersions);
         clearConflicts();
-        boolean complete = result.success && result.conflicts.isEmpty() && result.warnings.isEmpty();
-        binding.status.setText(binding.getRoot().getContext().getString(complete ? R.string.webdav_success : errorText(result.message)) + "\n"
-                + getString(R.string.webdav_result, result.uploaded, result.downloaded, result.deleted) + "\n"
-                + getString(R.string.webdav_pending, result.conflicts.size(), result.warnings.size()));
+        binding.status.setText(summary + "\n" + counts
+                + (result.countsConfirmed ? "\n" + context.getString(R.string.webdav_pending, result.conflicts.size(), result.warnings.size()) : ""));
         if (complete) {
             long last = WebDavSettings.lastSuccess();
             if (last > 0) binding.lastSuccess.setText(getString(R.string.webdav_last_success, DateFormat.getDateTimeInstance().format(new Date(last))));
@@ -298,6 +304,49 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         }
         return result.toString();
     }
+    static String diagnosticDetails(android.content.Context context, WebDavDiagnostic diagnostic) {
+        int step;
+        switch (diagnostic.stage) {
+            case READ_INDEX: step = R.string.webdav_step_read_index; break;
+            case UPLOAD_DATA: step = R.string.webdav_step_upload_data; break;
+            case DOWNLOAD_DATA: step = R.string.webdav_step_download_data; break;
+            case WRITE_TEMP_INDEX: step = R.string.webdav_step_write_temp_index; break;
+            case VERIFY_TEMP_INDEX: step = R.string.webdav_step_verify_temp_index; break;
+            case PUBLISH_INDEX: step = R.string.webdav_step_publish_index; break;
+            default: step = R.string.webdav_step_unknown; break;
+        }
+        String text = context.getString(R.string.webdav_diagnostic_step, context.getString(step));
+        if (diagnostic.httpStatus > 0) text += " · HTTP " + diagnostic.httpStatus;
+        int etag;
+        switch (diagnostic.etag) {
+            case MISSING: etag = R.string.webdav_etag_missing; break;
+            case WEAK: etag = R.string.webdav_etag_weak; break;
+            case INVALID: etag = R.string.webdav_etag_invalid; break;
+            case STRONG: etag = R.string.webdav_etag_strong; break;
+            default: etag = 0; break;
+        }
+        if (etag != 0) text += " · " + context.getString(etag);
+        int action;
+        switch (diagnostic.reason) {
+            case ETAG: action = R.string.webdav_action_etag; break;
+            case NETWORK: action = R.string.webdav_action_network; break;
+            case CANCELLED: action = R.string.webdav_cancelled; break;
+            case VERIFY_MISMATCH: action = R.string.webdav_error_verification; break;
+            case FORMAT: action = R.string.webdav_error_format; break;
+            case HTTP:
+                switch (diagnostic.httpStatus) {
+                    case 401: case 403: action = R.string.webdav_error_credentials; break;
+                    case 405: case 501: action = R.string.webdav_action_method; break;
+                    case 412: action = R.string.webdav_action_concurrent; break;
+                    case 423: action = R.string.webdav_action_locked; break;
+                    case 507: action = R.string.webdav_action_space; break;
+                    default: action = R.string.webdav_action_http; break;
+                }
+                break;
+            default: action = R.string.webdav_action_unknown; break;
+        }
+        return text + "\n" + context.getString(action);
+    }
     static int errorText(String code) {
         if ("WebDAV sync completed with warnings".equals(code)) return R.string.webdav_partial;
         if ("WebDAV sync has conflicts".equals(code)) return R.string.webdav_conflicts_pending;
@@ -305,6 +354,9 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         if ("passphrase".equals(code)) return R.string.webdav_error_passphrase;
         if ("network".equals(code)) return R.string.webdav_error_network;
         if ("server".equals(code)) return R.string.webdav_error_server;
+        if ("http".equals(code)) return R.string.webdav_error_http;
+        if ("verification".equals(code)) return R.string.webdav_error_verification;
+        if ("format".equals(code)) return R.string.webdav_error_format;
         if ("cancelled".equals(code)) return R.string.webdav_cancelled;
         if ("refresh".equals(code) || "Conflict versions changed. Sync again to refresh conflicts.".equals(code)) return R.string.webdav_error_refresh;
         if ("settings".equals(code)) return R.string.webdav_save_failed;

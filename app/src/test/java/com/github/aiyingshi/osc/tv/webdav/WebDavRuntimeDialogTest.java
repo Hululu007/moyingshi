@@ -78,6 +78,43 @@ public class WebDavRuntimeDialogTest {
         assertEquals(com.github.aiyingshi.osc.tv.R.string.webdav_cancelled,text.invoke(null,"cancelled"));
         assertEquals(com.github.aiyingshi.osc.tv.R.string.webdav_failed,text.invoke(null,"credential=secret"));
     }
+    @Test public void interruptedDiagnosticShowsStageStatusAndUnknownCounts() throws Exception {
+        com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog dialog=com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog.create();
+        DialogWebdavSyncBinding binding=inflate();
+        java.lang.reflect.Field view=dialog.getClass().getDeclaredField("binding"); view.setAccessible(true); view.set(dialog,binding);
+        java.lang.reflect.Method render=dialog.getClass().getDeclaredMethod("render",WebDavRunResult.class); render.setAccessible(true);
+        WebDavDiagnostic diagnostic=new WebDavDiagnostic(WebDavDiagnostic.Stage.PUBLISH_INDEX,WebDavDiagnostic.Reason.HTTP,405,WebDavDiagnostic.Etag.NOT_CHECKED);
+        render.invoke(dialog,WebDavRunResult.failed("http",diagnostic));
+        String status=binding.status.getText().toString();
+        assertTrue(status.contains("405"));
+        assertFalse(status.contains("Uploaded 0"));
+        assertTrue(status.contains("—"));
+    }
+    @Test @Config(qualifiers="zh-rCN") public void chineseFailureShowsStepEtagAndUnknownTotals() throws Exception {
+        com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog dialog=com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog.create();
+        DialogWebdavSyncBinding binding=inflate();
+        java.lang.reflect.Field view=dialog.getClass().getDeclaredField("binding"); view.setAccessible(true); view.set(dialog,binding);
+        java.lang.reflect.Method render=dialog.getClass().getDeclaredMethod("render",WebDavRunResult.class); render.setAccessible(true);
+        WebDavDiagnostic diagnostic=new WebDavDiagnostic(WebDavDiagnostic.Stage.VERIFY_TEMP_INDEX,WebDavDiagnostic.Reason.ETAG,200,WebDavDiagnostic.Etag.WEAK);
+        render.invoke(dialog,WebDavRunResult.failed("server",diagnostic));
+        String status=binding.status.getText().toString();
+        assertTrue(status.contains("校验临时同步索引")); assertTrue(status.contains("弱 ETag"));
+        assertTrue(status.contains("HTTP 200")); assertTrue(status.contains("数量未确认"));
+        assertFalse(status.contains("已上传 0")); assertFalse(status.contains("待处理冲突 0"));
+    }
+    @Test public void completedResultsRetainConfirmedCounts() throws Exception {
+        com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog dialog=com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog.create();
+        DialogWebdavSyncBinding binding=inflate();
+        java.lang.reflect.Field view=dialog.getClass().getDeclaredField("binding"); view.setAccessible(true); view.set(dialog,binding);
+        java.lang.reflect.Method render=dialog.getClass().getDeclaredMethod("render",WebDavRunResult.class); render.setAccessible(true);
+        render.invoke(dialog,new WebDavRunResult(false,7,2,1,java.util.Collections.emptyList(),java.util.Collections.emptyList(),"WebDAV sync completed with warnings"));
+        assertTrue(binding.status.getText().toString().contains("Uploaded 7 · Downloaded 2 · Deleted 1"));
+    }
+    @Test public void noCompleteRecordDoesNotImplyNoEarlierTransfer() {
+        String copy=RuntimeEnvironment.getApplication().getString(R.string.webdav_never);
+        assertTrue(copy.contains("transfer"));
+        assertTrue(copy.contains("complete"));
+    }
     @Test public void credentialFieldsDisableStateAutofillAndPersonalizedLearning() {
         DialogWebdavSyncBinding view=inflate();
         for(EditText field:new EditText[]{view.endpoint,view.username,view.password,view.passphrase}) {
@@ -89,12 +126,12 @@ public class WebDavRuntimeDialogTest {
     }
 
     @Test public void completedWarningsAndConflictsAreNotOutrightFailure() throws Exception {
-        java.lang.reflect.Method text=com.fongmi.android.tv.ui.dialog.WebDavSyncDialog.class.getDeclaredMethod("errorText",String.class); text.setAccessible(true);
+        java.lang.reflect.Method text=com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog.class.getDeclaredMethod("errorText",String.class); text.setAccessible(true);
         assertNotEquals(R.string.webdav_failed,text.invoke(null,"WebDAV sync completed with warnings"));
         assertNotEquals(R.string.webdav_failed,text.invoke(null,"WebDAV sync has conflicts"));
     }
     @Test public void permissionRequirementUsesSelectedModulesAndLearnedSharedRoots() throws Exception {
-        java.lang.reflect.Method method=com.fongmi.android.tv.ui.dialog.WebDavSyncDialog.class.getDeclaredMethod("needsFilePermission",java.util.Set.class,java.util.List.class,boolean.class); method.setAccessible(true);
+        java.lang.reflect.Method method=com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog.class.getDeclaredMethod("needsFilePermission",java.util.Set.class,java.util.List.class,boolean.class); method.setAccessible(true);
         for(WebDavModule module:WebDavModule.values()) {
             boolean shared=module==WebDavModule.CONFIG || module==WebDavModule.WEB_HOME || module==WebDavModule.SPIDER;
             assertEquals(module.name(),shared,method.invoke(null,java.util.EnumSet.of(module),java.util.Arrays.asList("app/files/login"),false));
@@ -103,18 +140,18 @@ public class WebDavRuntimeDialogTest {
         assertEquals(true,method.invoke(null,java.util.EnumSet.of(WebDavModule.LOGIN_STATE),java.util.Arrays.asList("sdcard/login"),false));
     }
     @Test public void detailedWarningsAreSafeLocalizedAndDeduplicated() throws Exception {
-        java.lang.reflect.Method method=com.fongmi.android.tv.ui.dialog.WebDavSyncDialog.class.getDeclaredMethod("warningDetails",Context.class,java.util.List.class); method.setAccessible(true);
+        java.lang.reflect.Method method=com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog.class.getDeclaredMethod("warningDetails",Context.class,java.util.List.class); method.setAccessible(true);
         String text=(String)method.invoke(null,inflate().getRoot().getContext(),java.util.Arrays.asList("spider: absent source; deletion inference disabled","spider: absent source; deletion inference disabled","password=secret /private/path"));
         assertTrue(text,text.contains("missing or unmounted")); assertTrue(text,text.contains("not inferred")); assertTrue(text,text.contains("×2"));
         assertFalse(text,text.contains("secret")); assertFalse(text,text.contains("/private/path")); assertFalse(text,text.contains("permission denied"));
     }
     @Test @Config(qualifiers="zh-rCN") public void warningReasonsAreTranslated() throws Exception {
-        java.lang.reflect.Method method=com.fongmi.android.tv.ui.dialog.WebDavSyncDialog.class.getDeclaredMethod("warningDetails",Context.class,java.util.List.class); method.setAccessible(true);
+        java.lang.reflect.Method method=com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog.class.getDeclaredMethod("warningDetails",Context.class,java.util.List.class); method.setAccessible(true);
         String text=(String)method.invoke(null,inflate().getRoot().getContext(),java.util.Arrays.asList("History capture incomplete; deletion disabled","File/secret apply failed: secret","Some local changes were not acknowledged; retry after reviewing the local data"));
         assertTrue(text,text.contains("读取不完整")); assertTrue(text,text.contains("写入")); assertTrue(text,text.contains("本地数据")); assertFalse(text,text.contains("secret"));
     }
     @Test public void deniedAndStalePermissionCallbacksNeverStartAndPreserveForm() throws Exception {
-        com.fongmi.android.tv.ui.dialog.WebDavSyncDialog dialog=com.fongmi.android.tv.ui.dialog.WebDavSyncDialog.create();
+        com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog dialog=com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog.create();
         DialogWebdavSyncBinding binding=inflate(); binding.endpoint.setText("draft endpoint");
         java.lang.reflect.Field view=dialog.getClass().getDeclaredField("binding"); view.setAccessible(true); view.set(dialog,binding);
         java.lang.reflect.Field pending=dialog.getClass().getDeclaredField("permissionPending"); pending.setAccessible(true); pending.set(dialog,true);
