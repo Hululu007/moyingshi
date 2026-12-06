@@ -1,5 +1,8 @@
 package com.github.aiyingshi.osc.tv.ui.helper;
 
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import androidx.fragment.app.FragmentActivity;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
@@ -21,6 +24,14 @@ import com.github.aiyingshi.osc.tv.bean.TmdbPerson;
 import com.github.aiyingshi.osc.tv.metadata.MetadataDetailContent;
 import com.github.aiyingshi.osc.tv.bean.TmdbItem;
 import com.github.aiyingshi.osc.tv.metadata.DetailMetadata.Candidate;
+import com.github.aiyingshi.osc.tv.event.ConfigEvent;
+import com.github.aiyingshi.osc.tv.metadata.MetadataComments.Kind;
+import com.github.aiyingshi.osc.tv.metadata.MetadataCommentsController;
+import com.github.aiyingshi.osc.tv.metadata.MetadataCommentsState;
+import com.github.catvod.utils.Prefers;
+import org.greenrobot.eventbus.EventBus;
+import org.greenrobot.eventbus.Subscribe;
+import org.greenrobot.eventbus.ThreadMode;
 
 import java.util.EnumMap;
 import java.util.List;
@@ -42,6 +53,12 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
     private Resource resource;
     private Query query;
     private boolean closed;
+    private boolean observingComments;
+    private final Handler commentsUi = new Handler(Looper.getMainLooper());
+    private final SharedPreferences.OnSharedPreferenceChangeListener commentsPreferences = (prefs, key) ->
+            commentsUi.post(this::checkCommentsScope);
+    private MetadataCommentsController comments;
+    private Consumer<MetadataCommentsState> renderComments;
 
     public DetailMetadataSession(FragmentActivity activity, Consumer<DetailMetadata> render) {
         this(activity, render, null);
@@ -63,6 +80,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
                 }, renderPhotos == null ? null : photos -> {
                     if (!closed && !activity.isFinishing() && !activity.isDestroyed()) renderPhotos.accept(photos);
                 });
+        engine.onResolved = this::startComments;
         activity.getLifecycle().addObserver(this);
     }
 
@@ -70,6 +88,54 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
         engine.renderContent = renderContent == null ? null : content -> {
             if (!closed && !activity.isFinishing() && !activity.isDestroyed()) renderContent.accept(content);
         };
+    }
+
+    public void setCommentsRenderer(Consumer<MetadataCommentsState> renderer) {
+        renderComments = renderer;
+        if (renderer != null) {
+            renderer.accept(comments == null ? MetadataCommentsState.INACTIVE : comments.state());
+            if (comments == null && observingComments && isBound()) engine.refresh();
+        }
+    }
+
+    private void startComments() {
+        if (!observingComments || renderComments == null || !isBound() || query == null) return;
+        if (comments != null && comments.isCurrent()) return;
+        resetComments();
+        comments = newComments();
+        comments.observe(state -> {
+            if (renderComments != null && !closed && !activity.isFinishing() && !activity.isDestroyed()) {
+                renderComments.accept(state);
+            }
+        });
+        comments.select(Kind.SHORT);
+    }
+
+    private MetadataCommentsController newComments() {
+        Resource requested = resource;
+        return new MetadataCommentsController(engine.repository, requested, query, Task.executor(), commentsUi::post,
+                () -> requested.equals(engine.current.get(requested)), MetadataPreferences::policyRevision);
+    }
+
+    private void checkCommentsScope() {
+        if (comments == null || comments.isCurrent()) return;
+        dismissComments();
+        resetComments();
+        if (observingComments && isBound()) engine.refresh();
+    }
+
+    private void resetComments() {
+        MetadataCommentsController previous = comments;
+        comments = null;
+        if (previous != null) previous.close();
+    }
+
+    public void selectComments(Kind kind) {
+        if (comments != null) comments.select(kind);
+    }
+
+    public void requestComments(Kind kind) {
+        if (comments != null) comments.request(kind);
     }
 
     public boolean showPerson(TmdbPerson person) {
@@ -91,6 +157,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
     public void bind(Resource resource, Query query, DetailMetadata raw, DetailMetadata existingTmdb) {
         if (closed) return;
         dismissDialog();
+        resetComments();
         this.resource = resource;
         this.query = query;
         engine.bind(resource, query, raw, existingTmdb);
@@ -112,6 +179,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
         dismissDialog();
         dialog = MetadataMatchDialog.show(activity, engine.repository, resource, query, () -> {
             dismissComments();
+            resetComments();
             engine.refresh();
         }, applyNativeMatch == null ? null : candidate -> {
             TmdbItem item = nativeTmdbMatch(candidate);
@@ -139,11 +207,17 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
         return new TmdbItem(id, type, candidate.title(), year, "", candidate.poster(), "");
     }
 
-    public void showCommentsDialog() {
+    public void showCommentsDialog() { showCommentsDialog(Kind.SHORT); }
+
+    public void showCommentsDialog(Kind kind) {
         if (!isBound() || query == null || activity.isFinishing() || activity.isDestroyed()) return;
         if (commentsDialog != null && commentsDialog.isShowing()) return;
         dismissDialog();
-        commentsDialog = MetadataCommentsDialog.show(activity, engine.repository, resource, query);
+        if (comments != null && comments.isCurrent()) {
+            commentsDialog = MetadataCommentsDialog.show(activity, comments, kind);
+        } else if (renderComments == null) {
+            commentsDialog = MetadataCommentsDialog.show(activity, engine.repository, resource, query);
+        }
     }
 
     public void showPeopleDialog() {
@@ -160,6 +234,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
     public void reset() {
         if (closed) return;
         dismissDialog();
+        resetComments();
         resource = null;
         query = null;
         engine.reset();
@@ -168,7 +243,9 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
     public void close() {
         if (closed) return;
         closed = true;
+        stopObservingComments();
         dismissDialog();
+        resetComments();
         resource = null;
         query = null;
         engine.close();
@@ -176,8 +253,36 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
     }
 
     @Override public void onDestroy(LifecycleOwner owner) { close(); }
-    @Override public void onStop(LifecycleOwner owner) { dismissDialog(); engine.invalidate(); }
-    @Override public void onStart(LifecycleOwner owner) { engine.refresh(); }
+    @Override public void onStop(LifecycleOwner owner) {
+        stopObservingComments();
+        dismissDialog();
+        resetComments();
+        engine.invalidate();
+    }
+
+    @Override public void onStart(LifecycleOwner owner) {
+        if (!observingComments) {
+            observingComments = true;
+            Prefers.getPrefers().registerOnSharedPreferenceChangeListener(commentsPreferences);
+            EventBus.getDefault().register(this);
+        }
+        engine.refresh();
+    }
+
+    private void stopObservingComments() {
+        if (!observingComments) return;
+        observingComments = false;
+        Prefers.getPrefers().unregisterOnSharedPreferenceChangeListener(commentsPreferences);
+        EventBus.getDefault().unregister(this);
+        commentsUi.removeCallbacksAndMessages(null);
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onConfigEvent(ConfigEvent event) {
+        if (!event.isVod()) return;
+        dismissComments();
+        resetComments();
+    }
     public boolean isBound() { return !closed && engine.isBound(); }
 
     private void dismissDialog() {
@@ -204,6 +309,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
         private final Consumer<DetailMetadata> render;
         private final Consumer<List<String>> renderPhotos;
         private Consumer<MetadataDetailContent> renderContent;
+        private Runnable onResolved;
         private final LongSupplier revision;
         private FutureTask<Void> pending;
         private FutureTask<Void> pendingPhotos;
@@ -359,6 +465,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
                             return;
                         }
                         render.accept(result.equals(requestedRaw) ? null : result);
+                        if (token == expected && onResolved != null) onResolved.run();
                         schedulePhotos(expected, requested, requestedQuery, requestedTmdb, pin, available, policyRevision);
                     }
                 });

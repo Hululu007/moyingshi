@@ -250,6 +250,7 @@ import com.github.aiyingshi.osc.tv.ui.dialog.MetadataGalleryDialog;
 import com.github.aiyingshi.osc.tv.metadata.MetadataFieldRules;
 import com.github.aiyingshi.osc.tv.metadata.MetadataPreferences;
 import com.github.aiyingshi.osc.tv.metadata.MetadataDetailContent;
+import com.github.aiyingshi.osc.tv.metadata.MetadataCommentsState;
 import com.google.android.flexbox.FlexboxLayout;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -406,6 +407,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private DetailRuntimeModePolicy.Decision activeRuntimeDecision;
     private DetailMetadataSession metadataSession;
     private MetadataDetailContent metadataContent = MetadataDetailContent.EMPTY;
+    private MetadataCommentsState metadataCommentsState = MetadataCommentsState.INACTIVE;
+    private boolean tmdbSectionHasMedia;
     private List<String> displayedMetadataPhotos = List.of();
     private DetailMetadata metadataOverlay;
     private DetailMetadata rawSourceMetadata;
@@ -3986,10 +3989,19 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         bindTmdbSection();
     }
 
-    private void showMetadataComments() {
-        if (!metadataContent.commentsAvailable() || metadataSession == null || !metadataSession.isBound()
-                || shouldSkipGenericMetadata() || isFinishing() || isDestroyed()) return;
-        metadataSession.showCommentsDialog();
+    private void applyMetadataComments(MetadataCommentsState state) {
+        if (binding == null || isFinishing() || isDestroyed()) return;
+        metadataCommentsState = state;
+        bindMetadataComments();
+        updateTmdbSectionVisibility();
+    }
+
+    private void bindMetadataComments() {
+        if (metadataSession == null) return;
+        MetadataCommentsState state = metadataSession.isBound() && !shouldSkipGenericMetadata()
+                ? metadataCommentsState : MetadataCommentsState.INACTIVE;
+        binding.metadataCommentsSection.bind(state, !Util.isMobile(), metadataSession::selectComments,
+                metadataSession::requestComments, metadataSession::showCommentsDialog, this::onRematchActionClicked);
     }
 
     private void bindMetadataSession(@Nullable TmdbBundle bundle) {
@@ -4007,6 +4019,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (metadataSession == null) {
             metadataSession = new DetailMetadataSession(this, this::applyMetadataOverlay);
             metadataSession.setContentRenderer(this::applyMetadataContent);
+            metadataSession.setCommentsRenderer(this::applyMetadataComments);
         }
         DetailMetadata raw = rawSourceMetadata != null ? rawSourceMetadata : MetadataAccess.fromVod(vod);
         DetailMetadata.Query query = rawMetadataQuery != null ? rawMetadataQuery : MetadataAccess.query(vod);
@@ -5999,8 +6012,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private boolean focusMetadataComments() {
         if (!binding.metadataCommentsSection.isShown()) return false;
-        scrollDetailChildIntoViewNow(binding.metadataCommentsSection, 12);
-        return binding.metadataCommentsSection.requestFocus();
+        View tab = binding.metadataCommentsSection.findViewById(binding.metadataCommentsSection.getEntryFocusId());
+        scrollDetailChildIntoViewNow(tab, 12);
+        return tab.requestFocus();
     }
 
     private boolean focusTmdbRecycler(RecyclerView recycler) {
@@ -7150,9 +7164,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         boolean hasPersonalDouban = !personalDoubanItems.isEmpty();
         boolean hasPersonalAi = !personalAiItems.isEmpty();
         boolean hasExternalLinks = binding.externalLinksContainer.getChildCount() > 0;
-        boolean hasMetadataComments = metadataContent.commentsAvailable() && !shouldSkipGenericMetadata();
-        boolean tmdbSectionData = hasMetadataComments || hasPhotos || hasPosters || hasCast || hasCreators || hasRelated || hasRelatedVideos || hasPersonalTmdb || hasPersonalDouban || hasPersonalAi || hasExternalLinks;
-        binding.tmdbSection.setVisibility(tmdbSectionData || canMatchTmdb() || (!isTmdbSourceOnly() && matchedTmdbDetail != null) ? View.VISIBLE : View.GONE);
+        tmdbSectionHasMedia = hasPhotos || hasPosters || hasCast || hasCreators || hasRelated || hasRelatedVideos
+                || hasPersonalTmdb || hasPersonalDouban || hasPersonalAi || hasExternalLinks;
+        bindMetadataComments();
+        updateTmdbSectionVisibility();
 
         binding.episodePhotoTitle.setVisibility(hasPhotos ? View.VISIBLE : View.GONE);
         binding.episodePhotoList.setVisibility(hasPhotos ? View.VISIBLE : View.GONE);
@@ -7218,14 +7233,18 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         binding.externalLinksTitle.setVisibility(hasExternalLinks ? View.VISIBLE : View.GONE);
         binding.externalLinksContainer.setVisibility(hasExternalLinks ? View.VISIBLE : View.GONE);
 
+    }
+
+    private void updateTmdbSectionVisibility() {
+        boolean hasMetadataComments = binding.metadataCommentsSection.getVisibility() == View.VISIBLE;
+        boolean tmdbSectionData = hasMetadataComments || tmdbSectionHasMedia;
+        binding.tmdbSection.setVisibility(tmdbSectionData || canMatchTmdb() || (!isTmdbSourceOnly() && matchedTmdbDetail != null) ? View.VISIBLE : View.GONE);
         if (isTmdbSourceOnly() || tmdbSectionData) {
             binding.tmdbStatus.setVisibility(View.GONE);
         } else {
             binding.tmdbStatus.setVisibility(View.VISIBLE);
             binding.tmdbStatus.setText(R.string.detail_metadata_empty);
         }
-        binding.metadataCommentsSection.bind(metadataContent, this::showMetadataComments);
-        binding.metadataCommentsSection.setVisibility(hasMetadataComments ? View.VISIBLE : View.GONE);
     }
 
 
@@ -11476,6 +11495,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (isEpisodeToolButton(focus)) return onDetailEpisodeToolKey(focus, event.getKeyCode(), event);
         if (isFocusInside(focus, binding.episodeRangeScroll)) return onDetailEpisodeRangeKey(focus, event.getKeyCode(), event);
         if (isFocusInside(focus, binding.episodeContainer)) return onDetailEpisodeContainerKey(focus, event);
+        if (navigateMetadataComments(focus, event)) return true;
         RecyclerView tmdbRow = detailTmdbRecyclerContainingFocus(focus);
         if (tmdbRow != null) return onDetailTmdbRowKey(tmdbRow, focus, event);
         if (isFocusInside(focus, binding.headerBar)) return onDetailHorizontalButtonGroupKey(binding.headerBar, null, focus, event);
@@ -11601,6 +11621,28 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         else if (rect.right > right) targetX += rect.right - right;
         if (targetX == currentX) return;
         scroll.smoothScrollTo(Math.max(0, targetX), 0);
+    }
+
+    private boolean navigateMetadataComments(View focus, KeyEvent event) {
+        if (Util.isMobile() || !binding.metadataCommentsSection.isShown()) return false;
+        boolean up = KeyUtil.isUpKey(event);
+        if (!up && !KeyUtil.isDownKey(event)) return false;
+        if (isFocusInside(focus, binding.metadataCommentsSection)) {
+            int next = up ? focus.getNextFocusUpId() : focus.getNextFocusDownId();
+            return next == View.NO_ID && focusTmdbRecycler(adjacentMetadataCommentsRow(up));
+        }
+        RecyclerView neighbor = adjacentMetadataCommentsRow(!up);
+        return neighbor != null && isFocusInside(focus, neighbor) && focusMetadataComments();
+    }
+
+    private RecyclerView adjacentMetadataCommentsRow(boolean above) {
+        List<RecyclerView> rows = above
+                ? List.of(binding.creatorList, binding.castList, binding.relatedVideoList, binding.posterList, binding.episodePhotoList)
+                : List.of(binding.relatedList, binding.personalTmdbList, binding.personalDoubanList, binding.personalAiList);
+        for (RecyclerView row : rows) {
+            if (row.isShown() && row.getAdapter() != null && row.getAdapter().getItemCount() > 0) return row;
+        }
+        return null;
     }
 
     private RecyclerView detailTmdbRecyclerContainingFocus(View focus) {

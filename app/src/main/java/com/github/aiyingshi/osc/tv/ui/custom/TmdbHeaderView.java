@@ -41,6 +41,9 @@ import com.github.aiyingshi.osc.tv.metadata.MetadataFieldRules;
 import com.github.aiyingshi.osc.tv.metadata.MetadataPreferences;
 import com.github.aiyingshi.osc.tv.bean.TmdbPerson;
 import com.github.aiyingshi.osc.tv.metadata.MetadataDetailContent;
+import com.github.aiyingshi.osc.tv.metadata.MetadataComments.Kind;
+import com.github.aiyingshi.osc.tv.metadata.MetadataCommentsState;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import com.google.android.flexbox.FlexboxLayout;
 import com.google.android.material.button.MaterialButton;
@@ -139,7 +142,10 @@ public class TmdbHeaderView {
     private List<TmdbPerson> nativeCrew = List.of();
     private List<String> nativePhotos = List.of();
     private Predicate<TmdbPerson> metadataPersonRouter;
-    private Runnable metadataCommentsAction;
+    private MetadataCommentsState metadataCommentsState = MetadataCommentsState.INACTIVE;
+    private Consumer<Kind> selectComments;
+    private Consumer<Kind> requestComments;
+    private Runnable matchComments;
     private boolean contentOnly;
     private boolean loadingRecommendations;
     private boolean loadingPersonalTmdbRecommendations;
@@ -244,8 +250,12 @@ public class TmdbHeaderView {
         metadataPersonRouter = router;
     }
 
-    public void setMetadataCommentsAction(Runnable openComments) {
-        metadataCommentsAction = openComments;
+    public void setMetadataComments(MetadataCommentsState state, Consumer<Kind> select, Consumer<Kind> page, Runnable match) {
+        metadataCommentsState = state;
+        selectComments = select;
+        requestComments = page;
+        matchComments = match;
+        renderMetadataComments();
     }
 
     public void setMetadataContent(MetadataDetailContent content) {
@@ -279,9 +289,14 @@ public class TmdbHeaderView {
         setMetadataSectionVisible(R.id.tmdbCastLabel, R.id.tmdbCast, !cast.isEmpty());
         setMetadataSectionVisible(R.id.tmdbCrewLabel, R.id.tmdbCrew, !crew.isEmpty());
         setMetadataSectionVisible(R.id.tmdbPhotosLabel, R.id.tmdbPhotos, !photos.isEmpty());
+        renderMetadataComments();
+    }
+
+    private void renderMetadataComments() {
+        if (headerRoot == null) return;
         MetadataCommentsView comments = headerRoot.findViewById(R.id.tmdbCommentsSection);
         comments.setTextColors(getFusionSectionTitleColor(), isCurrentDetailLightTheme() ? 0xFF52616B : COLOR_FUSION_BACKDROP_TEXT_SECONDARY);
-        comments.bind(metadataContent, metadataCommentsAction);
+        comments.bind(metadataCommentsState, false, selectComments, requestComments, null, matchComments);
     }
 
     private void setMetadataSectionVisible(int label, int rail, boolean visible) {
@@ -2491,7 +2506,7 @@ public class TmdbHeaderView {
         backdropRunnable = null;
         boundAdapter = null;
         metadataPersonRouter = null;
-        metadataCommentsAction = null;
+        setMetadataComments(MetadataCommentsState.INACTIVE, null, null, null);
         metadataContent = MetadataDetailContent.EMPTY;
         nativeCast = List.of();
         nativeCrew = List.of();

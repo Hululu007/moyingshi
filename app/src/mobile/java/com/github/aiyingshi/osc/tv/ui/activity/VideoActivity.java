@@ -226,6 +226,7 @@ import com.github.aiyingshi.osc.tv.playback.vod.VodPlaybackController;
 import com.github.aiyingshi.osc.tv.ui.helper.DetailMetadataSession;
 import com.github.aiyingshi.osc.tv.ui.dialog.MetadataGalleryDialog;
 import com.github.aiyingshi.osc.tv.metadata.MetadataDetailContent;
+import com.github.aiyingshi.osc.tv.metadata.MetadataCommentsState;
 import com.github.catvod.crawler.SpiderDebug;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.button.MaterialButton;
@@ -665,6 +666,7 @@ private int mAudioBackgroundRandomNonce;
     private MaterialButton mFusionThemeButton;
     private com.google.android.material.textview.MaterialTextView mMetadataMatchButton;
     private MetadataDetailContent mMetadataContent = MetadataDetailContent.EMPTY;
+    private MetadataCommentsState mMetadataCommentsState = MetadataCommentsState.INACTIVE;
     private com.github.aiyingshi.osc.tv.ui.custom.TmdbHeaderView mMetadataContentHeader;
     private DetailMetadata mMetadataOverlay;
     private final List<Runnable> mMetadataRestore = new ArrayList<>();
@@ -1883,6 +1885,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         initMetadataMatchAction();
         mMetadataSession = new DetailMetadataSession(this, this::applyMetadataOverlay);
         mMetadataSession.setContentRenderer(this::applyMetadataContent);
+        mMetadataSession.setCommentsRenderer(this::applyMetadataComments);
         initTmdbMode();
         setShortDisplay();
         if (hasInitialPreview()) showInitialPreview();
@@ -3200,25 +3203,38 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         refreshMetadataContent();
     }
 
+    private void applyMetadataComments(MetadataCommentsState state) {
+        boolean wasAvailable = mMetadataCommentsState.available();
+        mMetadataCommentsState = isMetadataSessionBound() ? state : MetadataCommentsState.INACTIVE;
+        if (mTmdbHeaderView != null) bindMetadataComments(mTmdbHeaderView);
+        if (mMetadataContentHeader != null) bindMetadataComments(mMetadataContentHeader);
+        if (wasAvailable != mMetadataCommentsState.available()) refreshMetadataContent();
+    }
+
+    private void bindMetadataComments(com.github.aiyingshi.osc.tv.ui.custom.TmdbHeaderView header) {
+        if (mMetadataSession == null) return;
+        header.setMetadataComments(mMetadataCommentsState, mMetadataSession::selectComments,
+                mMetadataSession::requestComments, this::showMetadataMatch);
+    }
+
     private void refreshMetadataContent() {
         if (mBinding == null) return;
         if (mTmdbHeaderView != null) {
             mTmdbHeaderView.setMetadataPersonRouter(person -> mMetadataSession != null && mMetadataSession.showPerson(person));
-            mTmdbHeaderView.setMetadataCommentsAction(() -> { if (mMetadataSession != null) mMetadataSession.showCommentsDialog(); });
             mTmdbHeaderView.setMetadataContent(mMetadataContent);
         }
         boolean nativeHeader = mTmdbHeaderView != null && mTmdbHeaderView.getHeaderRoot() != null
                 && mTmdbHeaderView.getHeaderRoot().getVisibility() == View.VISIBLE;
         boolean available = !mMetadataContent.photos().isEmpty() || !mMetadataContent.credits().isEmpty()
-                || mMetadataContent.commentsAvailable();
+                || mMetadataCommentsState.available();
         if (!nativeHeader && available && mMetadataContentHeader == null) {
             ViewGroup flow = (ViewGroup) mBinding.scroll.getChildAt(0);
             mMetadataContentHeader = new com.github.aiyingshi.osc.tv.ui.custom.TmdbHeaderView(this, flow);
             mMetadataContentHeader.inflateContentOnly(mBinding.contentLayout);
+            bindMetadataComments(mMetadataContentHeader);
         }
         if (mMetadataContentHeader != null) {
             mMetadataContentHeader.setMetadataPersonRouter(person -> mMetadataSession != null && mMetadataSession.showPerson(person));
-            mMetadataContentHeader.setMetadataCommentsAction(() -> { if (mMetadataSession != null) mMetadataSession.showCommentsDialog(); });
             mMetadataContentHeader.refreshTheme();
             mMetadataContentHeader.setMetadataContent(mMetadataContent);
             mMetadataContentHeader.getHeaderRoot().setVisibility(!nativeHeader && available ? View.VISIBLE : View.GONE);
@@ -3226,6 +3242,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void clearMetadataContent() {
+        applyMetadataComments(MetadataCommentsState.INACTIVE);
         applyMetadataContent(MetadataDetailContent.EMPTY);
     }
 
@@ -9635,7 +9652,7 @@ private void checkOrientation() {
         ViewGroup scrollContainer = (ViewGroup) mBinding.scroll.getChildAt(0);
         mTmdbHeaderView = new com.github.aiyingshi.osc.tv.ui.custom.TmdbHeaderView(this, scrollContainer);
         mTmdbHeaderView.setMetadataPersonRouter(person -> mMetadataSession != null && mMetadataSession.showPerson(person));
-        mTmdbHeaderView.setMetadataCommentsAction(() -> { if (mMetadataSession != null) mMetadataSession.showCommentsDialog(); });
+        bindMetadataComments(mTmdbHeaderView);
         mTmdbHeaderView.setMetadataContent(mMetadataContent);
         mTmdbHeaderView.setMetadataRatingsOwned(this::isMetadataSessionBound);
         mTmdbHeaderView.setDetailThemeMode(getFusionDetailThemeMode());
