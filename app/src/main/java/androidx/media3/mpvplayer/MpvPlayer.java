@@ -3005,7 +3005,6 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                     Boolean.TRUE.equals(value));
             case "demuxer-cache-state/bof-cached" -> cachedCacheBof = Boolean.TRUE.equals(value);
             case "demuxer-cache-state/eof-cached" -> cachedCacheEof = Boolean.TRUE.equals(value);
-            case "seeking" -> recoverySeeking = Boolean.TRUE.equals(value);
             case "pause" -> {
                 if (value instanceof Boolean paused) {
                     recoveryNativePaused = paused;
