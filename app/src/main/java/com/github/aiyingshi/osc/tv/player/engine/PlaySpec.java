@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public class PlaySpec {
 
@@ -27,6 +28,7 @@ public class PlaySpec {
     private List<Danmaku> danmakus;
     private MediaMetadata metadata;
     private List<Sub> subs;
+    private List<Sub> exoLocalSubtitles = List.of();
     private Result parseResult;
     private String format;
     private String key;
@@ -42,7 +44,10 @@ public class PlaySpec {
     }
 
     public static PlaySpec from(Result result, String key, MediaMetadata metadata) {
-        return new PlaySpec(key, result.getRealUrl(), result.getHeader(), result.getFormat(), result.getDrm(), validSubtitles(result), result.getDanmaku(), metadata).setSource(result, false, false);
+        String url = result.getRealUrl();
+        PlaySpec spec = new PlaySpec(key, url, result.getHeader(), result.getFormat(), result.getDrm(), validSubtitles(result), result.getDanmaku(), metadata).setSource(result, false, false);
+        spec.exoLocalSubtitles = result.getExoLocalSubtitles(url);
+        return spec;
     }
 
     public static PlaySpec fromParse(Result result, String key, MediaMetadata metadata) {
@@ -83,6 +88,7 @@ public class PlaySpec {
     }
 
     public void setUrl(String url) {
+        if (!Objects.equals(this.url, url)) exoLocalSubtitles = List.of();
         this.url = url;
         this.playbackRoute = PlaybackRoute.resolve(url);
     }
@@ -109,6 +115,7 @@ public class PlaySpec {
 
     public PlaySpec copyWithFormat(String format) {
         PlaySpec copy = new PlaySpec(key, url, headers, format, drm, subs, danmakus, metadata).setSource(parseResult, parseSource, parseUseParse);
+        copy.exoLocalSubtitles = exoLocalSubtitles;
         copy.playbackRoute = playbackRoute;
         copy.playbackTraceId = playbackTraceId;
         return copy;
@@ -139,6 +146,10 @@ public class PlaySpec {
 
     public Drm getDrm() {
         return drm;
+    }
+
+    public List<Sub> getExoLocalSubtitles() {
+        return subs == null || subs.isEmpty() ? exoLocalSubtitles : List.of();
     }
 
     public List<Sub> getSubs() {
