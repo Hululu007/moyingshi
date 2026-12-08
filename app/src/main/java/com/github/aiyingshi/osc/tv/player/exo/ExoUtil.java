@@ -1196,8 +1196,6 @@ public class ExoUtil {
 
     private static List<MediaItem.SubtitleConfiguration> buildSubtitleConfigs(List<Sub> subs, boolean exoLocal) {
         List<MediaItem.SubtitleConfiguration> configs = new ArrayList<>();
-    private static List<MediaItem.SubtitleConfiguration> buildSubtitleConfigs(List<Sub> subs, boolean exoLocal) {
-        List<MediaItem.SubtitleConfiguration> configs = new ArrayList<>();
         if (subs == null) return configs;
         for (Sub sub : subs) {
             if (sub == null || sub.getUrl().isEmpty()) continue;

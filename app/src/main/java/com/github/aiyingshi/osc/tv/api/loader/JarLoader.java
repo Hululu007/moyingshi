@@ -100,7 +100,6 @@ public class JarLoader {
     private synchronized Object lockIfActive(String key) {
         return retired ? null : locks.computeIfAbsent(key, ignored -> new Object());
     }
-    }
 
     public void setRecent(String recent) {
         synchronized (this) {
