@@ -39,6 +39,7 @@ import com.github.aiyingshi.osc.tv.event.RefreshEvent;
 import com.github.aiyingshi.osc.tv.following.FollowingReminderScheduler;
 import com.github.aiyingshi.osc.tv.following.FollowingSettings;
 import com.github.aiyingshi.osc.tv.gitcloud.GitCloudAccountStore;
+import com.github.aiyingshi.osc.tv.glass.GlassSurface;
 import com.github.aiyingshi.osc.tv.impl.Callback;
 import com.github.aiyingshi.osc.tv.impl.ConfigListener;
 import com.github.aiyingshi.osc.tv.impl.LiveListener;
@@ -342,6 +343,14 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         card.setCardElevation(0);
         card.setCardBackgroundColor(getResources().getColor(R.color.setting_card_bg, requireContext().getTheme()));
         card.setUseCompatPadding(false);
+        // Liquid glass: the card itself refracts the wallpaper; its rows stay
+        // transparent on top of it. The card fill becomes the glass overlay.
+        if (GlassSurface.isEnabled()) {
+            card.setCardBackgroundColor(android.graphics.Color.TRANSPARENT);
+            GlassSurface.attach(card, 24f,
+                    getResources().getColor(R.color.setting_card_bg, requireContext().getTheme()),
+                    null, false);
+        }
         LinearLayout rows = new LinearLayout(requireContext());
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setLayoutParams(new LinearLayout.LayoutParams(
@@ -388,6 +397,14 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         binding.getRoot().setOnClickListener(v -> onRowClick.run());
         binding.homeBtn.setOnClickListener(v -> onHome.run());
         binding.historyBtn.setOnClickListener(v -> onHistory.run());
+        // Liquid glass: the two square buttons refract the wallpaper (their
+        // solid shape_item fill becomes the glass overlay).
+        if (GlassSurface.isEnabled()) {
+            int itemFill = androidx.core.content.ContextCompat.getColorStateList(
+                    requireContext(), R.color.selector_item).getDefaultColor();
+            GlassSurface.wrap(binding.homeBtn, 4f, itemFill);
+            GlassSurface.wrap(binding.historyBtn, 4f, itemFill);
+        }
         return binding.getRoot();
     }
 
