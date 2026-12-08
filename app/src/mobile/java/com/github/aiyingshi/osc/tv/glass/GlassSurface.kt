@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.github.aiyingshi.osc.tv.R
 import com.github.aiyingshi.osc.tv.setting.Setting
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -58,10 +59,11 @@ object GlassSurface {
 
     /**
      * View tag key marking a view (or subtree) that is already glass.
-     * Tag keys are ints ([View.setTag] takes an int key), so this is a
-     * generated view id, not an arbitrary object.
+     * [View.setTag] requires an application-specific resource id as the
+     * key; a [View.generateViewId] value is a small runtime int and throws
+     * IllegalArgumentException at runtime (v119 startup crash).
      */
-    private val TAG_KEY = View.generateViewId()
+    private val TAG_KEY = R.id.glass_surface_tag
 
     /** Extra sampling margin around a surface, so blur/lens have real content at the edge. */
     internal const val MARGIN_DP = 32f

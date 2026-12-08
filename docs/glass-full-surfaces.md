@@ -125,3 +125,14 @@
   v5.6.0-beta-202612081950（第 119 版），22 资产；手机 arm64 APK 已下载核对，
   classes.dex 含 GlassSurfaceView/GlassSurfaceCapture/GlassBinder/isVideoBackdrop，
   确认是新编的。待用户真机验证玻璃效果。
+
+- 2026-12-08 21:30 用户在 v119 上报启动闪退（Realme RMX3800、Android 16）：
+  HomeActivity → VideoFragment.setGlassSurfaces → GlassSurface.markGlass →
+  View.setTag 抛 IllegalArgumentException: The key must be an application-specific
+  resource id。根因：GlassSurface.kt 的 TAG_KEY 用 View.generateViewId() 当
+  setTag key——编译能过，但 generateViewId() 返回小整数、不是 0x7f 开头的应用资源 id，
+  运行时必抛；cd42c128f 当时只修了“key 只能是 Int”的编译错，没修运行时。
+  同一毛病还有 GlassDialogs.kt 的 RETRY_KEY，弹窗一开同样闪退。修法：新建
+  mobile res/values/ids.xml 定义 glass_surface_tag、glass_dialog_retry_tag 两个
+  真资源 id，两处 key 改成 R.id.xxx；全仓库扫过，其他 generateViewId() 都是 setId()
+  的合法用法，没有第三处 setTag key 问题。

@@ -11,6 +11,7 @@ import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.View
 import android.view.ViewGroup
+import com.github.aiyingshi.osc.tv.R
 import com.google.android.material.card.MaterialCardView
 
 /**
@@ -33,7 +34,7 @@ object GlassDialogs {
     private const val SNAPSHOT_SCALE = 0.5f
     private const val DEFAULT_RADIUS_DP = 24f
 
-    private val RETRY_KEY = View.generateViewId()
+    private val RETRY_KEY = R.id.glass_dialog_retry_tag
 
     /** Attaches snapshot glass behind the panel of [dialog], if possible. */
     @JvmStatic
