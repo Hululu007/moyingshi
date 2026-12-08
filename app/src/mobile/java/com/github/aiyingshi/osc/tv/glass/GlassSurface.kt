@@ -8,6 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
@@ -38,6 +40,7 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
+import java.util.WeakHashMap
 
 /**
  * True-refraction glass for a single mobile View surface.
@@ -67,6 +70,83 @@ object GlassSurface {
 
     /** Extra sampling margin around a surface, so blur/lens have real content at the edge. */
     internal const val MARGIN_DP = 32f
+
+    /**
+     * Scroll-pause coordination for live captures. A fling re-captures the
+     * whole content root into a bitmap for every visible glass surface on
+     * every frame, which drops frames on the settings page (many glass
+     * rows). While any list is scrolling, [GlassSurfaceCapture.capture]
+     * returns early; when scrolling settles, every live capture refreshes
+     * once, so the frame the user stops on always shows the newest backdrop.
+     *
+     * One generation counter covers every scroller in the window: each
+     * scroll event bumps it and reschedules the idle check, so the check
+     * only resumes when no scroll event arrived within [SCROLL_IDLE_DELAY_MS].
+     * All calls run on the main thread (scroll callbacks and pre-draw are
+     * main-thread), so plain fields are enough.
+     */
+    private var scrollPaused = false
+    private var scrollGeneration = 0
+    private var scheduledGeneration = 0
+    private const val SCROLL_IDLE_DELAY_MS = 120L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val idleCheck = Runnable {
+        if (scheduledGeneration != scrollGeneration) return@Runnable
+        scrollPaused = false
+        refreshAllCaptures()
+    }
+
+    /** Live captures, weak so a destroyed surface never keeps its activity alive. */
+    private val liveCaptures = WeakHashMap<GlassSurfaceCapture, Boolean>()
+
+    /** One scroll watcher per content root (keyed weak by the root). */
+    private val scrollWatchers = WeakHashMap<ViewGroup, ViewTreeObserver>()
+
+    /** Called on every scroll event from any scroller: pause captures until scrolling settles. */
+    @JvmStatic
+    fun noteScroll() {
+        scrollPaused = true
+        scrollGeneration++
+        scheduledGeneration = scrollGeneration
+        mainHandler.removeCallbacks(idleCheck)
+        mainHandler.postDelayed(idleCheck, SCROLL_IDLE_DELAY_MS)
+    }
+
+    @JvmStatic
+    fun isScrollPaused(): Boolean = scrollPaused
+
+    @JvmStatic
+    fun registerCapture(capture: GlassSurfaceCapture) {
+        liveCaptures[capture] = true
+    }
+
+    @JvmStatic
+    fun unregisterCapture(capture: GlassSurfaceCapture) {
+        liveCaptures.remove(capture)
+    }
+
+    /** Re-runs the capture once for every live surface (called on scroll idle). */
+    @JvmStatic
+    fun refreshAllCaptures() {
+        val captures = liveCaptures.keys.toList()
+        for (capture in captures) capture.refresh()
+    }
+
+    /**
+     * One scroll watcher per content root. ViewTreeObserver scroll-changed
+     * fires for ScrollView/NestedScrollView (they scroll via scrollTo),
+     * which the RecyclerView listener in [GlassBinder] does not cover.
+     * Additive only: it never replaces an app scroll listener
+     * (TmdbDetailActivity and VodFragment set their own
+     * OnScrollChangeListeners on specific views).
+     */
+    @JvmStatic
+    fun ensureScrollWatcher(root: ViewGroup) {
+        val current = root.viewTreeObserver
+        if (scrollWatchers[root] === current) return
+        scrollWatchers[root] = current
+        current.addOnScrollChangedListener { noteScroll() }
+    }
 
     @JvmStatic
     fun isEnabled(): Boolean = Setting.isLiquidGlass()
@@ -460,10 +540,13 @@ class GlassSurfaceCapture(
     fun start() {
         val root = GlassSurface.contentRootOf(anchor) ?: return
         source = root
+        GlassSurface.registerCapture(this)
+        GlassSurface.ensureScrollWatcher(root)
         root.viewTreeObserver.addOnPreDrawListener(listener)
     }
 
     fun stop() {
+        GlassSurface.unregisterCapture(this)
         val root = source ?: return
         source = null
         if (root.viewTreeObserver.isAlive) root.viewTreeObserver.removeOnPreDrawListener(listener)
@@ -471,8 +554,14 @@ class GlassSurfaceCapture(
         canvas = null
     }
 
+    /** Re-runs the capture once (scroll-idle refresh); a no-op while paused. */
+    fun refresh() {
+        capture()
+    }
+
     private fun capture() {
         val root = source ?: return
+        if (GlassSurface.isScrollPaused()) return
         if (!anchor.isAttachedToWindow || anchor.visibility != View.VISIBLE) return
         if (anchor.width <= 0 || anchor.height <= 0) return
         // Selection follows the anchor (list rows select themselves).

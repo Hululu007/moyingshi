@@ -136,3 +136,21 @@
   mobile res/values/ids.xml 定义 glass_surface_tag、glass_dialog_retry_tag 两个
   真资源 id，两处 key 改成 R.id.xxx；全仓库扫过，其他 generateViewId() 都是 setId()
   的合法用法，没有第三处 setTag key 问题。
+
+- 2026-12-08 22:38 用户发录屏：v120 设置页快速滑动卡顿、行重影（1 秒和 4 秒处行叠影）。
+  根因：每帧 pre-draw 里每个可见玻璃面都把整个 content root 重画进自己的位图再走
+  Kyant shader，设置页玻璃行多，滑动时每帧开销大、掉帧。修法（task
+  glass-scroll-pause）：滚动时暂停捕获、停下再刷新——GlassSurface 增加全局滚动
+  暂停协调（noteScroll/isScrollPaused + liveCaptures 弱引用注册表 + generation
+  计数 + 主线程 Handler 120ms 空闲检测），GlassSurfaceCapture.capture() 开头见
+  paused 直接返回、start/stop 注册/注销、新增 refresh()；GlassBinder 给每个
+  RecyclerView 加 addOnScrollListener（onScrolled → noteScroll）；
+  GlassSurface.ensureScrollWatcher 给每个 content root 加一份
+  ViewTreeObserver.OnScrollChangedListener（覆盖 NestedScrollView/ScrollView，
+  设置页走的正是 NestedScrollView；只加监听、不替换应用自己的
+  OnScrollChangeListener，TmdbDetailActivity 与 VodFragment 各有自己的）。
+  空闲时 refreshAllCaptures() 给全部 live 面各重捕一次，停下那一下背景是最新的。
+  没碰：弹窗静态快照、FAB 玻璃圆跟随（syncFabGlass 独立于捕获照常跑）、底栏自有
+  捕获、liquid_glass 开关行为、TV。备选比较：不改（卡顿留着）、节流（降频捕获，
+  慢拖时仍每帧重画）、滚动暂停（选定：滑动时零捕获成本、停下立即刷新，改动最小且
+  覆盖所有滚动容器）。

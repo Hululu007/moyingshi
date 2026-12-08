@@ -162,5 +162,13 @@ object GlassBinder {
         }
         WATCHED[recyclerView] = listener
         recyclerView.addOnChildAttachStateChangeListener(listener)
+        // Scrolling pauses every live glass capture until the list settles
+        // (GlassSurface.noteScroll); onScrolled fires on every scroll delta,
+        // including flings and programmatic scrolls.
+        recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                GlassSurface.noteScroll()
+            }
+        })
     }
 }
