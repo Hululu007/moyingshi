@@ -29,8 +29,10 @@ public class AuthInterceptor implements Interceptor {
     @NonNull
     @Override
     public Response intercept(Chain chain) throws IOException {
-        if (chain.request().tag(Auth.Context.class) != null) return chain.proceed(chain.request());
-        Request request = check(chain.request());
+        Request original = chain.request();
+        if (original.tag(Auth.Context.class) != null) return chain.proceed(original);
+        String injected = original.url().uri().getUserInfo();
+        Request request = check(original);
         Response response = chain.proceed(request);
         if (response.code() != 401) return response;
         // 重定向在 chain.proceed 内部完成：挑战来自最终响应请求，不是这里收到的原始请求。
