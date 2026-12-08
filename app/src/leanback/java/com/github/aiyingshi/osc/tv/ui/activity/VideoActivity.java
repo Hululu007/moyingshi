@@ -10295,7 +10295,6 @@ private boolean runtimeHasSourceBundle;
 
     @Override
     protected void onStop() {
-        clearMetadataGallery();
         applyMetadataContent(MetadataDetailContent.EMPTY);
         mNextEpisodePreloadForeground = false;
         resetNextEpisodePreload();
