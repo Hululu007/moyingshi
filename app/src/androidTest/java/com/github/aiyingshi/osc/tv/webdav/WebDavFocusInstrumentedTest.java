@@ -1,4 +1,4 @@
-package com.fongmi.android.tv.webdav;
+package com.github.aiyingshi.osc.tv.webdav;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -14,7 +14,7 @@ import android.view.View;
 
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.fongmi.android.tv.ui.dialog.WebDavSyncDialog;
+import com.github.aiyingshi.osc.tv.ui.dialog.WebDavSyncDialog;
 
 import org.junit.Test;
 
@@ -41,12 +41,12 @@ public class WebDavFocusInstrumentedTest {
                 try { cached.set(null, synthetic); }
                 catch (IllegalAccessException error) { throw new AssertionError(error); }
             });
-            Intent intent = new Intent(instrumentation.getTargetContext(), Class.forName("com.fongmi.android.tv.ui.activity.SettingEnhanceActivity"))
+            Intent intent = new Intent(instrumentation.getTargetContext(), Class.forName("com.github.aiyingshi.osc.tv.ui.activity.SettingEnhanceActivity"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             activity = instrumentation.startActivitySync(intent);
-            assertTrue("TV build required", com.fongmi.android.tv.utils.Util.isLeanback());
+            assertTrue("TV build required", com.github.aiyingshi.osc.tv.utils.Util.isLeanback());
             Activity host = activity;
-            instrumentation.runOnMainSync(() -> assertTrue(host.findViewById(com.fongmi.android.tv.R.id.webdavSync).requestFocus()));
+            instrumentation.runOnMainSync(() -> assertTrue(host.findViewById(com.github.aiyingshi.osc.tv.R.id.webdavSync).requestFocus()));
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
             instrumentation.waitForIdleSync();
             dialog = (WebDavSyncDialog) ((androidx.fragment.app.FragmentActivity) host)
@@ -54,18 +54,18 @@ public class WebDavFocusInstrumentedTest {
             assertNotNull("settings entry must open the WebDAV dialog", dialog);
             WebDavSyncDialog shown = dialog;
 
-            int[] path = {com.fongmi.android.tv.R.id.endpoint, com.fongmi.android.tv.R.id.username,
-                    com.fongmi.android.tv.R.id.password, com.fongmi.android.tv.R.id.passphrase,
-                    com.fongmi.android.tv.R.id.anonymous, com.fongmi.android.tv.R.id.automatic,
-                    com.fongmi.android.tv.R.id.selectAll, com.fongmi.android.tv.R.id.config,
-                    com.fongmi.android.tv.R.id.history, com.fongmi.android.tv.R.id.keep,
-                    com.fongmi.android.tv.R.id.tracks, com.fongmi.android.tv.R.id.devices,
-                    com.fongmi.android.tv.R.id.search, com.fongmi.android.tv.R.id.web_home,
-                    com.fongmi.android.tv.R.id.settings, com.fongmi.android.tv.R.id.spider,
-                    com.fongmi.android.tv.R.id.login_state, com.fongmi.android.tv.R.id.remote_relay,
-                    com.fongmi.android.tv.R.id.mpv_config, com.fongmi.android.tv.R.id.wallpaper,
-                    com.fongmi.android.tv.R.id.save, com.fongmi.android.tv.R.id.sync,
-                    com.fongmi.android.tv.R.id.close};
+            int[] path = {com.github.aiyingshi.osc.tv.R.id.endpoint, com.github.aiyingshi.osc.tv.R.id.username,
+                    com.github.aiyingshi.osc.tv.R.id.password, com.github.aiyingshi.osc.tv.R.id.passphrase,
+                    com.github.aiyingshi.osc.tv.R.id.anonymous, com.github.aiyingshi.osc.tv.R.id.automatic,
+                    com.github.aiyingshi.osc.tv.R.id.selectAll, com.github.aiyingshi.osc.tv.R.id.config,
+                    com.github.aiyingshi.osc.tv.R.id.history, com.github.aiyingshi.osc.tv.R.id.keep,
+                    com.github.aiyingshi.osc.tv.R.id.tracks, com.github.aiyingshi.osc.tv.R.id.devices,
+                    com.github.aiyingshi.osc.tv.R.id.search, com.github.aiyingshi.osc.tv.R.id.web_home,
+                    com.github.aiyingshi.osc.tv.R.id.settings, com.github.aiyingshi.osc.tv.R.id.spider,
+                    com.github.aiyingshi.osc.tv.R.id.login_state, com.github.aiyingshi.osc.tv.R.id.remote_relay,
+                    com.github.aiyingshi.osc.tv.R.id.mpv_config, com.github.aiyingshi.osc.tv.R.id.wallpaper,
+                    com.github.aiyingshi.osc.tv.R.id.save, com.github.aiyingshi.osc.tv.R.id.sync,
+                    com.github.aiyingshi.osc.tv.R.id.close};
             View root = shown.getDialog().getWindow().getDecorView();
             instrumentation.runOnMainSync(() -> assertNotNull(root.findViewById(path[0])));
             instrumentation.getUiAutomation().waitForIdle(150, 3000);
@@ -88,14 +88,14 @@ public class WebDavFocusInstrumentedTest {
             instrumentation.waitForIdleSync();
             assertFocus(root, path[0]);
             boolean[] selectAllBefore = new boolean[1];
-            instrumentation.runOnMainSync(() -> selectAllBefore[0] = ((CompoundButton) root.findViewById(com.fongmi.android.tv.R.id.selectAll)).isChecked());
+            instrumentation.runOnMainSync(() -> selectAllBefore[0] = ((CompoundButton) root.findViewById(com.github.aiyingshi.osc.tv.R.id.selectAll)).isChecked());
             for (int i = 1; i < path.length; i++) {
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
                 instrumentation.waitForIdleSync();
                 assertFocus(root, path[i]);
                 assertVisible(root.findViewById(path[i]));
                 if (root.findViewById(path[i]) instanceof CompoundButton) assertFocusedRowHighlight(root.findViewById(path[i]));
-                if (path[i] == com.fongmi.android.tv.R.id.automatic) {
+                if (path[i] == com.github.aiyingshi.osc.tv.R.id.automatic) {
                     capture(root, "automatic-before-scrim");
                     sendScrimGesture(root, instrumentation);
                     instrumentation.waitForIdleSync();
@@ -103,8 +103,8 @@ public class WebDavFocusInstrumentedTest {
                     capture(root, "automatic-after-scrim");
                     assertFocus(root, path[i]);
                 }
-                if (path[i] == com.fongmi.android.tv.R.id.anonymous || path[i] == com.fongmi.android.tv.R.id.wallpaper
-                        || path[i] == com.fongmi.android.tv.R.id.close) capture(root, name(root.findViewById(path[i])));
+                if (path[i] == com.github.aiyingshi.osc.tv.R.id.anonymous || path[i] == com.github.aiyingshi.osc.tv.R.id.wallpaper
+                        || path[i] == com.github.aiyingshi.osc.tv.R.id.close) capture(root, name(root.findViewById(path[i])));
             }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
             instrumentation.waitForIdleSync();
@@ -120,7 +120,7 @@ public class WebDavFocusInstrumentedTest {
                 assertVisible(root.findViewById(path[i]));
             }
             instrumentation.runOnMainSync(() -> assertEquals(selectAllBefore[0],
-                    ((CompoundButton) root.findViewById(com.fongmi.android.tv.R.id.selectAll)).isChecked()));
+                    ((CompoundButton) root.findViewById(com.github.aiyingshi.osc.tv.R.id.selectAll)).isChecked()));
             for (int i = 0; i < 4; i++) {
                 android.widget.EditText field = root.findViewById(path[i]);
                 instrumentation.runOnMainSync(() -> field.setSelection(2));
@@ -133,7 +133,7 @@ public class WebDavFocusInstrumentedTest {
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
                 assertFocus(root, path[i + 1]);
             }
-            CompoundButton anonymous = root.findViewById(com.fongmi.android.tv.R.id.anonymous);
+            CompoundButton anonymous = root.findViewById(com.github.aiyingshi.osc.tv.R.id.anonymous);
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
             assertFocus(root, anonymous.getId());
             assertTrue("Center toggles anonymous once", anonymous.isChecked());
@@ -160,7 +160,7 @@ public class WebDavFocusInstrumentedTest {
                 try { cached.set(null, new WebDavSettings.Options(synthetic.url, synthetic.username, synthetic.password,
                         synthetic.passphrase, true, false, synthetic.modules)); }
                 catch (IllegalAccessException error) { throw new AssertionError(error); }
-                assertTrue(host.findViewById(com.fongmi.android.tv.R.id.webdavSync).requestFocus());
+                assertTrue(host.findViewById(com.github.aiyingshi.osc.tv.R.id.webdavSync).requestFocus());
             });
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
