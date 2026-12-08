@@ -373,7 +373,7 @@ public class ExoUtil {
         builder.setAdblock(Setting.isAdblock() && HlsRuleConfig.isLegacyFallbackEnabled());
         builder.setMimeType(spec.getFormat());
         builder.setImageDurationMs(15000);
-        builder.setMediaId(mediaId == null || mediaId.isEmpty() ? spec.getKey() : mediaId);
+        builder.setMediaId(spec.getKey());
         builder.setDecode(decode);
         return builder.build();
     }
@@ -1208,6 +1208,8 @@ public class ExoUtil {
         Uri uri = Uri.parse(exoLocal ? sub.getUrl() : UrlUtil.convert(sub.getUrl()));
         String mimeType = sub.getFormat();
         if (mimeType.isEmpty()) mimeType = inferExternalSubtitleMimeType(uri.toString());
+        MediaItem.SubtitleConfiguration.Builder builder = new MediaItem.SubtitleConfiguration.Builder(uri)
+                .setLabel(sub.getName()).setMimeType(mimeType).setSelectionFlags(exoLocal ? 0 : sub.getFlag()).setLanguage(sub.getLang());
         if (MimeTypes.TEXT_SSA.equals(mimeType))
             builder.setId(AssInput.EXTERNAL_ID_PREFIX + index);
         return builder.build();
