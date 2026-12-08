@@ -115,3 +115,13 @@
 - 2026-12-08 晚 实现完成并自查通过：新增 glass/ 三文件；改动 BaseActivity、
   BaseFragment、SettingFragment、VodFragment、TypeAdapter、WidgetBrowseActivity、
   adapter_type.xml、adapter_widget_chip.xml；任务文档同步更新。待提交 + 构建。
+- 2026-12-08 19:35 提交 c6e5fc74f（tag recovery/glass-full-surfaces/20261208193523-c6e5fc74f1a6）
+  推 main，run 48051251838 失败：6 处 Kotlin 编译错（setTag/getTag 的 key 只能是 Int；
+  ComposeView 是 final 类不可继承；setSelected 与 View.setSelected 冲突）。
+  修法见提交 cd42c128f（tag recovery/glass-full-surfaces-fix/20261208195019-cd42c128fdcb）：
+  tag key 改 View.generateViewId()；GlassSurfaceView 改继承 FrameLayout、内嵌 plain
+  ComposeView（与 GlassNavBar 用法一致）；setSelected 改 override + super。
+- 2026-12-08 20:00 run 48053644006 全绿（headSha cd42c128f），release
+  v5.6.0-beta-202612081950（第 119 版），22 资产；手机 arm64 APK 已下载核对，
+  classes.dex 含 GlassSurfaceView/GlassSurfaceCapture/GlassBinder/isVideoBackdrop，
+  确认是新编的。待用户真机验证玻璃效果。
