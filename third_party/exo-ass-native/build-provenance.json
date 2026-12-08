@@ -8,8 +8,8 @@
     },
     "armeabi-v7a": {
       "path": "prebuilt/armeabi-v7a/libexo_ass.so",
-      "sha256": "3f069d5bbabbb552fd7881db4b12dd7a79b3d7fa0a830d72b8ae95791c7ab0d7",
-      "bytes": 1907968
+      "sha256": "aa9da7a231047e22278f51837c4d1ce03ff4acf24092ca49c4d25a7954a5bca7",
+      "bytes": 1907780
     }
   },
   "android": {
@@ -44,15 +44,15 @@
       "libfreetype.a": "42f0c868979a3d690d3f0b903b931e1a130e1da74707327357dfcb2d64df1580",
       "libfribidi.a": "aa49e4640293e32b6596a231e30e8139be9ff01aa775fccd0d194cc07b81fa91",
       "libharfbuzz.a": "f115492904058072fff4a863da5414c069373212c1cfcbd5b43189679e8044de",
-      "libxml2.a": "dd8d932d9945a031049ed8700291b4bc7833c5f7b3b732c908c689991a170c8d"
+      "libxml2.a": "505eb9471e48aa0e89a3f5689f7d2714ea9ee9bf27f64f02d8cea43e690a83d5"
     },
     "armeabi-v7a": {
-      "libass.a": "9d6238d1ca6f5230643b3f70d7846b943ae98d7e39a9b84a3501077755d3cfb3",
-      "libfontconfig.a": "064f2bffeeff60ffef386c994fc4f51840b56f2064697a87c59d259d0cbf5172",
-      "libfreetype.a": "f18a83f0f51d1f5cce8b05dcf7a6048abc5b573cf9b69648078747af9f895e1a",
-      "libfribidi.a": "0ccaddc1700a0f06538d5066df90b8cde3ac6fc94715c0a290bcb3671e35d0a7",
-      "libharfbuzz.a": "adf16c2eb96695055904cd84f8417c757f792065da4bae202f14861972c6f859",
-      "libxml2.a": "cf38997fea5cc18f09e72e38eff9d10a9096abec7e7a48d538fc3d33c38067ba"
+      "libass.a": "d372db319570cd0e97ce0d4e94a9afac645b2ad9c187c01067adba0a606a9d35",
+      "libfontconfig.a": "c9b198988e13b74df50ea1f6307a6fe8342ef077612e28d1212a978846528b0e",
+      "libfreetype.a": "6f73b033aa92c79f6f45cfe5f2bcbdb00ec3934fb469003fbef1c5decf0b09c3",
+      "libfribidi.a": "b05db1a907fae9d5c0822f57c38e64ac57082c8d4594410518e7508774fda16c",
+      "libharfbuzz.a": "0e117d0052cef4ec96a859e227ac4fb503e4bd7507cfc4b052af01d4a51d1186",
+      "libxml2.a": "8e67240b7522397fffc28c6e80e4213e340a0ebe40ede34320f9d98a91ccbb86"
     }
   },
   "licenses": {
@@ -71,6 +71,6 @@
     "meson": "1.12.1",
     "ninja": "1.13.2.git.kitware.jobserver-pipe-1"
   },
-  "rebuild": "python3 scripts/build_exo_ass_native.py --abi all --jobs 6 --install",
+  "rebuild": "python3 scripts/build_exo_ass_native.py --abi all --jobs 4 --install",
   "cache_note": "Source caches supply fixed Git objects only; all static archives belong to this independent build."
 }
