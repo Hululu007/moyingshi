@@ -33,7 +33,7 @@ object GlassDialogs {
     private const val SNAPSHOT_SCALE = 0.5f
     private const val DEFAULT_RADIUS_DP = 24f
 
-    private val RETRY_KEY = Object()
+    private val RETRY_KEY = View.generateViewId()
 
     /** Attaches snapshot glass behind the panel of [dialog], if possible. */
     @JvmStatic

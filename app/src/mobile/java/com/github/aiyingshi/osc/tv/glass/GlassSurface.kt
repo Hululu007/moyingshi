@@ -56,8 +56,12 @@ import com.kyant.backdrop.highlight.Highlight
  */
 object GlassSurface {
 
-    /** View tag key marking a view (or subtree) that is already glass. */
-    private val TAG_KEY = Object()
+    /**
+     * View tag key marking a view (or subtree) that is already glass.
+     * Tag keys are ints ([View.setTag] takes an int key), so this is a
+     * generated view id, not an arbitrary object.
+     */
+    private val TAG_KEY = View.generateViewId()
 
     /** Extra sampling margin around a surface, so blur/lens have real content at the edge. */
     internal const val MARGIN_DP = 32f
@@ -316,7 +320,7 @@ class GlassSurfaceView @JvmOverloads constructor(
     context: Context,
     attrs: android.util.AttributeSet? = null,
     defStyleAttr: Int = 0
-) : ComposeView(context, attrs, defStyleAttr) {
+) : FrameLayout(context, attrs, defStyleAttr) {
 
     val state = GlassSurfaceState()
 
@@ -328,13 +332,24 @@ class GlassSurfaceView @JvmOverloads constructor(
     private var staticSnapshot: StaticSnapshot? = null
     private var staticListener: ViewTreeObserver.OnPreDrawListener? = null
 
+    // ComposeView is final, so the refraction content lives in a plain child
+    // ComposeView that fills this FrameLayout (the same usage GlassNavBar
+    // already has: a ComposeView instance + setContent, never subclassed).
+    private val composeView = ComposeView(context)
+
     init {
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        addView(
+            composeView,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         // Never sample itself: a glass view must be skipped by every live
         // capture, including the FAB tracker where the glass is a sibling
         // of the FAB rather than a child of a glass-tagged host.
         GlassSurface.markGlass(this)
-        setContent { GlassSurfaceContent(state, cornerRadiusDp, circular, config) }
+        composeView.setContent { GlassSurfaceContent(state, cornerRadiusDp, circular, config) }
     }
 
     /** Sets the overlay fills (base + optional selected); alpha is scaled by translucency. */
@@ -345,8 +360,12 @@ class GlassSurfaceView @JvmOverloads constructor(
         state.fallback = state.baseOverlay
     }
 
-    /** Explicit selection state (chips drive this from the adapter). */
-    fun setSelected(selected: Boolean) {
+    /**
+     * Explicit selection state (chips drive this from the adapter). This
+     * overrides [View.setSelected], so the View flag is kept in sync too.
+     */
+    override fun setSelected(selected: Boolean) {
+        super.setSelected(selected)
         state.overlay = if (selected) state.selectedOverlay ?: state.baseOverlay else state.baseOverlay
     }
 
