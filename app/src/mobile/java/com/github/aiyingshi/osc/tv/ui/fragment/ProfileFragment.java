@@ -77,6 +77,7 @@ import com.github.aiyingshi.osc.tv.ui.custom.ProfileContributionView;
 import com.github.aiyingshi.osc.tv.ui.custom.ProfileDotsChartView;
 import com.github.aiyingshi.osc.tv.ui.custom.ProfileLineChartView;
 import com.github.aiyingshi.osc.tv.ui.custom.ProfileMonthChartView;
+import com.github.aiyingshi.osc.tv.ui.custom.ScrollFoldHelper;
 import com.github.aiyingshi.osc.tv.ui.dialog.ProfileActivitySheetDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.ProfileCalendarSheetDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.ProfileEditorDialog;
@@ -228,6 +229,10 @@ public class ProfileFragment extends BaseFragment {
                     rebuildCalendarSection();
                 }).show(getChildFragmentManager()));
         mBinding.manageBtn.setOnClickListener(v -> ProfileEditorDialog.create(this::load).show(getChildFragmentManager()));
+        // 滑动/折叠：页头随内容滚走（工具栏标题“我的”留在顶部当小标题）、滚远出回到顶部。
+        ScrollFoldHelper.Config config = new ScrollFoldHelper.Config();
+        config.backTopBtn = mBinding.backTopBtn;
+        ScrollFoldHelper.bind(this, mBinding.scrollView, config);
         load();
     }
 

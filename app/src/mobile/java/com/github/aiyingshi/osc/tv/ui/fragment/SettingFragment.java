@@ -52,6 +52,7 @@ import com.github.aiyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.aiyingshi.osc.tv.ui.activity.HomeActivity;
 import com.github.aiyingshi.osc.tv.ui.activity.VideoActivity;
 import com.github.aiyingshi.osc.tv.ui.base.BaseFragment;
+import com.github.aiyingshi.osc.tv.ui.custom.ScrollFoldHelper;
 import com.github.aiyingshi.osc.tv.ui.dialog.AboutDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.AppearanceDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.BackupProgressDialog;
@@ -139,6 +140,8 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
 
     /** 隐藏分组开关快照：与当前偏好不一致时回到前台重建分组。 */
     private boolean mHiddenEnabled;
+    /** 滑动/折叠的滚动配置（大标题折叠距离在标题行量好高度后更新）。 */
+    private ScrollFoldHelper.Config mScrollConfig;
     /** 隐藏分组里下载开关下方的下载列表容器（隐藏分组未建时为 null）。 */
     private LinearLayout mDownloadListContainer;
     private View mDownloadPathRow;
@@ -198,6 +201,26 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
     @Override
     protected void initEvent() {
         mBinding.searchBtn.setOnClickListener(v -> getRoot().change(10));
+        mBinding.compactSearchBtn.setOnClickListener(v -> getRoot().change(10));
+        // 滑动/折叠：大标题行随内容滚走、顶部小标题按进度淡入、底栏上滑收起、滚远出回到顶部。
+        mScrollConfig = new ScrollFoldHelper.Config();
+        mScrollConfig.forwardToHome = true;
+        mScrollConfig.backTopBtn = mBinding.backTopBtn;
+        mScrollConfig.fold = (scrollY, progress) -> {
+            if (mBinding == null) return;
+            if (progress <= 0f) {
+                mBinding.compactBar.setVisibility(View.INVISIBLE);
+            } else {
+                mBinding.compactBar.setVisibility(View.VISIBLE);
+                mBinding.compactBar.setAlpha(progress);
+            }
+        };
+        ScrollFoldHelper.bind(this, mBinding.scrollView, mScrollConfig);
+        // 标题行量好高度后用实测值当折叠距离（量好之前 helper 用 72dp 兜底）。
+        mBinding.titleRow.post(() -> {
+            if (getView() == null || mBinding == null || mScrollConfig == null) return;
+            if (mBinding.titleRow.getHeight() > 0) mScrollConfig.foldRangePx = mBinding.titleRow.getHeight();
+        });
     }
 
     // ------------------------------------------------------------------ groups

@@ -620,6 +620,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     }
 
     private boolean changeFragment(int position) {
+        int oldPosition = currentPosition;
         boolean changed = mManager.change(position);
         if (changed) {
             currentPosition = position;
@@ -627,9 +628,28 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             // 首页（0）改轻微 3dp 柔化壁纸背景；只在一切换处挂一次，全部设置屏都覆盖。
             if (position >= 1) ThemeController.applyWallpaperBlur(this);
             else ThemeController.applyWallpaperBlur(this, 3);
+            // 底部标签切换横向滑动过场：新页从滑动方向滑入（只动位移+透明度）。
+            if (isResumed()) animateTabSwitch(oldPosition, position);
         }
         refreshWebHomeChromeLayout();
         return changed;
+    }
+
+    /**
+     * 底部标签切换横向滑动过场：新页从滑动方向滑入（32dp 位移 + 淡入，200ms）。
+     * 只动位移和透明度，不做逐帧位图捕获。快速连点时取消上一次动画再起新的，
+     * 不攒状态。初始加载与旋转恢复时不走这里（isResumed 为假）。
+     */
+    private void animateTabSwitch(int oldPosition, int newPosition) {
+        if (mBinding == null || oldPosition == newPosition) return;
+        View container = mBinding.container;
+        container.animate().cancel();
+        int dir = newPosition > oldPosition ? 1 : -1;
+        float offset = ResUtil.dp2px(32);
+        container.setTranslationX(dir * offset);
+        container.setAlpha(0.4f);
+        container.animate().translationX(0).alpha(1f).setDuration(200)
+                .setInterpolator(new DecelerateInterpolator()).start();
     }
 
     private boolean isSettingSubPageVisible() {
