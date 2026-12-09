@@ -34,6 +34,7 @@ import com.github.aiyingshi.osc.tv.App;
 import com.github.aiyingshi.osc.tv.R;
 import com.github.aiyingshi.osc.tv.api.SiteApi;
 import com.github.aiyingshi.osc.tv.api.config.VodConfig;
+import com.github.aiyingshi.osc.tv.bean.Class;
 import com.github.aiyingshi.osc.tv.bean.Episode;
 import com.github.aiyingshi.osc.tv.bean.Flag;
 import com.github.aiyingshi.osc.tv.bean.History;
@@ -48,6 +49,7 @@ import com.github.aiyingshi.osc.tv.databinding.ItemDramaPageBinding;
 import com.github.aiyingshi.osc.tv.db.AppDatabase;
 import com.github.aiyingshi.osc.tv.drama.DramaSites;
 import com.github.aiyingshi.osc.tv.ui.adapter.EpisodeAdapter;
+import com.github.aiyingshi.osc.tv.ui.adapter.TypeAdapter;
 import com.github.aiyingshi.osc.tv.ui.base.BaseActivity;
 import com.github.aiyingshi.osc.tv.ui.custom.VerticalPageSwitchGestures;
 import com.github.aiyingshi.osc.tv.ui.dialog.EpisodeGridDialog;
@@ -74,7 +76,7 @@ import java.util.Map;
  * detail/episode work, is handed to the existing VideoActivity, whose
  * short-drama mode already covers speed memory and auto-advance.
  */
-public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.OnClickListener {
+public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.OnClickListener, TypeAdapter.OnClickListener {
 
     private static final int COLOR_ACCENT = 0xFFFF7A29;
     private static final int COLOR_TAB = 0xFFFFFFFF;
@@ -94,6 +96,11 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
     private PageAdapter pageAdapter;
     private GridAdapter gridAdapter;
     private HistoryAdapter historyAdapter;
+    private TypeAdapter channelAdapter;
+    private final List<Class> channelTypes = new ArrayList<>();
+    private final List<Vod> theaterList = new ArrayList<>();
+    private int selectedChannel = -1;
+    private int channelToken;
     private PageHolder activeHolder;
     private int currentPage = -1;
     private int playToken;
@@ -140,6 +147,9 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         gridAdapter = new GridAdapter();
         mBinding.grid.setLayoutManager(new GridLayoutManager(this, 3));
         mBinding.grid.setAdapter(gridAdapter);
+        channelAdapter = new TypeAdapter(this);
+        mBinding.channelBar.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
+        mBinding.channelBar.setAdapter(channelAdapter);
         historyAdapter = new HistoryAdapter();
         mBinding.historyList.setLayoutManager(new LinearLayoutManager(this));
         mBinding.historyList.setAdapter(historyAdapter);
@@ -210,13 +220,21 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         stopPlayer();
         showState(null, false);
         mBinding.progress.setVisibility(View.VISIBLE);
+        channelToken++;
+        channelTypes.clear();
+        theaterList.clear();
+        selectedChannel = -1;
+        channelAdapter.clear();
+        mBinding.channelBar.setVisibility(View.GONE);
         feed.clear();
         pageAdapter.notifyDataSetChanged();
         gridAdapter.notifyDataSetChanged();
         Task.executor().submit(() -> {
             List<Vod> list = new ArrayList<>();
+            List<Class> types = new ArrayList<>();
             try {
                 Result result = SiteApi.homeContent(site);
+                if (result != null) types.addAll(result.getTypes());
                 if (result != null) {
                     try {
                         result = SiteApi.fetchPic(site, result);
@@ -231,12 +249,18 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
             } catch (Exception ignored) {
             }
             List<Vod> loaded = list;
+            List<Class> loadedTypes = types;
             App.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 mBinding.progress.setVisibility(View.GONE);
                 feed.addAll(loaded);
                 pageAdapter.notifyDataSetChanged();
+                channelTypes.clear();
+                channelTypes.addAll(loadedTypes);
+                theaterList.clear();
+                theaterList.addAll(loaded);
                 gridAdapter.notifyDataSetChanged();
+                refreshChannels();
                 if (feed.isEmpty()) {
                     showState(getString(R.string.drama_no_content), false);
                 } else {
@@ -246,6 +270,76 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
                 }
             });
         });
+    }
+
+    // --- theater channels ----------------------------------------------
+    //
+    // 剧场顶部的频道条复用 VodFragment 的站源分类 Tab（TypeAdapter +
+    // AdapterTypeBinding，选中态/玻璃与首页分类完全一致）。频道就是本站
+    // homeContent 返回的 types；默认选中第一个频道，内容就是推荐 feed；
+    // 点其他频道用 categoryContent 拉该频道首屏进剧场网格（网格没有分
+    // 页，先做首屏）。推荐 feed 不动：剧场用独立的 theaterList，点网格
+    // 里的剧时如果它不在 feed 里，才把 theaterList 换成 feed 再进播放页。
+
+    private void refreshChannels() {
+        channelAdapter.clear();
+        if (channelTypes.isEmpty()) {
+            selectedChannel = -1;
+            mBinding.channelBar.setVisibility(View.GONE);
+            return;
+        }
+        Result channels = new Result();
+        channels.setTypes(new ArrayList<>(channelTypes));
+        channels.setList(new ArrayList<>());
+        channelAdapter.addAll(channels);
+        selectedChannel = 0;
+        mBinding.channelBar.setVisibility(View.VISIBLE);
+    }
+
+    @Override
+    public void onItemClick(int position, Class item) {
+        if (current == null || position == selectedChannel || position < 0 || position >= channelTypes.size()) return;
+        loadChannel(position, item);
+    }
+
+    private void loadChannel(int position, Class item) {
+        int previous = selectedChannel;
+        int token = ++channelToken;
+        channelAdapter.setSelected(position);
+        selectedChannel = position;
+        mBinding.progress.setVisibility(View.VISIBLE);
+        Site site = current;
+        String typeId = item.getTypeId();
+        Task.executor().submit(() -> {
+            List<Vod> list = new ArrayList<>();
+            try {
+                Result category = SiteApi.categoryContent(site.getKey(), typeId, "1", false, new HashMap<>());
+                if (category != null) list = category.getList();
+            } catch (Exception ignored) {
+            }
+            List<Vod> loaded = list;
+            App.post(() -> {
+                if (token != channelToken || isFinishing() || isDestroyed()) return;
+                mBinding.progress.setVisibility(View.GONE);
+                if (loaded.isEmpty()) {
+                    selectedChannel = previous;
+                    channelAdapter.setSelected(previous);
+                    Notify.show(R.string.drama_no_content);
+                    return;
+                }
+                theaterList.clear();
+                theaterList.addAll(loaded);
+                gridAdapter.notifyDataSetChanged();
+                mBinding.grid.post(() -> mBinding.grid.scrollToPosition(0));
+            });
+        });
+    }
+
+    private int indexOfFeed(Vod vod) {
+        for (int i = 0; i < feed.size(); i++) {
+            if (TextUtils.equals(feed.get(i).getId(), vod.getId())) return i;
+        }
+        return -1;
     }
 
     private void showSourceDialog() {
@@ -723,7 +817,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
     private void setMode(Mode target) {
         mode = target;
         mBinding.pager.setVisibility(target == Mode.FEED ? View.VISIBLE : View.GONE);
-        mBinding.grid.setVisibility(target == Mode.THEATER ? View.VISIBLE : View.GONE);
+        mBinding.theaterBox.setVisibility(target == Mode.THEATER ? View.VISIBLE : View.GONE);
         mBinding.historyList.setVisibility(target == Mode.HISTORY ? View.VISIBLE : View.GONE);
         mBinding.tabRecommend.setTextColor(target == Mode.FEED ? COLOR_ACCENT : COLOR_TAB);
         mBinding.tabTheater.setTextColor(target == Mode.THEATER ? COLOR_ACCENT : COLOR_TAB);
@@ -853,17 +947,24 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
             GridHolder holder = new GridHolder(binding);
             binding.getRoot().setOnClickListener(view -> {
                 int position = holder.getBindingAdapterPosition();
-                if (position >= 0) {
-                    setMode(Mode.FEED);
-                    mBinding.pager.setCurrentItem(position, false);
+                if (position < 0 || position >= theaterList.size()) return;
+                Vod vod = theaterList.get(position);
+                int feedPosition = indexOfFeed(vod);
+                if (feedPosition < 0) {
+                    feed.clear();
+                    feed.addAll(theaterList);
+                    pageAdapter.notifyDataSetChanged();
+                    feedPosition = position;
                 }
+                setMode(Mode.FEED);
+                mBinding.pager.setCurrentItem(feedPosition, false);
             });
             return holder;
         }
 
         @Override
         public void onBindViewHolder(@NonNull GridHolder holder, int position) {
-            Vod vod = feed.get(position);
+            Vod vod = theaterList.get(position);
             holder.binding.name.setText(vod.getName());
             holder.binding.remarks.setText(vod.getRemarks());
             ImgUtil.load(vod.getName(), vod.getPic(), holder.binding.poster);
@@ -871,7 +972,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
 
         @Override
         public int getItemCount() {
-            return feed.size();
+            return theaterList.size();
         }
     }
 
