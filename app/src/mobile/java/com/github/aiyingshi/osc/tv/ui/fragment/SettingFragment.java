@@ -2,7 +2,10 @@ package com.github.aiyingshi.osc.tv.ui.fragment;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,6 +16,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
 import androidx.viewbinding.ViewBinding;
 
 import com.github.aiyingshi.osc.tv.R;
@@ -140,8 +144,13 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
 
     /** 隐藏分组开关快照：与当前偏好不一致时回到前台重建分组。 */
     private boolean mHiddenEnabled;
-    /** 滑动/折叠的滚动配置（大标题折叠距离在标题行量好高度后更新）。 */
+    /** 滑动/折叠的滚动配置（折叠距离固定 120dp，让收缩过程看得见）。 */
     private ScrollFoldHelper.Config mScrollConfig;
+    /** 折叠标题插值用：壁纸上/实色底上的标题色（主题 attr 实测值）。 */
+    private int mTitleColorWallpaper;
+    private int mTitleColorSurface;
+    /** 标题栏底（colorSurface，mutate 后按折叠进度改 alpha）。 */
+    private Drawable mHeaderBg;
     /** 隐藏分组里下载开关下方的下载列表容器（隐藏分组未建时为 null）。 */
     private LinearLayout mDownloadListContainer;
     private View mDownloadPathRow;
@@ -201,26 +210,67 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
     @Override
     protected void initEvent() {
         mBinding.searchBtn.setOnClickListener(v -> getRoot().change(10));
-        mBinding.compactSearchBtn.setOnClickListener(v -> getRoot().change(10));
-        // 滑动/折叠：大标题行随内容滚走、顶部小标题按进度淡入、底栏上滑收起、滚远出回到顶部。
+        // 滑动/折叠（真折叠标题，2026-12-10 修“没有折叠”）：v127 的大标题只是随内容
+        // 滚走、另有一条小标题淡入，标题本身不收缩、过渡只走约 64dp，肉眼看不出折叠。
+        // 现在标题行钉在顶部不随内容滚走，下滑时标题由 30sp 缩到 18sp、标题栏底由
+        // 透明变实色、颜色同步插值；只动缩放/透明度/颜色，不做逐帧捕获。
+        // 底栏上滑收起、滚远出回到顶部不变。
+        mTitleColorWallpaper = resolveThemeColor(R.attr.webhtvColorOnWallpaper, Color.WHITE);
+        mTitleColorSurface = resolveThemeColor(com.google.android.material.R.attr.colorOnSurface, Color.BLACK);
+        Drawable headerBg = mBinding.titleRow.getBackground();
+        if (headerBg != null) {
+            headerBg = headerBg.mutate();
+            mBinding.titleRow.setBackground(headerBg);
+            headerBg.setAlpha(0);
+        }
+        mHeaderBg = headerBg;
+        mBinding.titleText.post(() -> {
+            if (mBinding == null) return;
+            mBinding.titleText.setPivotX(0f);
+            mBinding.titleText.setPivotY(mBinding.titleText.getHeight() / 2f);
+        });
+        // 内容顶部留出标题栏高度（初值 60dp，标题行量好后按实测值校准一次）。
+        mBinding.titleRow.post(() -> {
+            if (getView() == null || mBinding == null) return;
+            int h = mBinding.titleRow.getHeight();
+            if (h > 0 && mBinding.contentLayout.getPaddingTop() != h) {
+                mBinding.contentLayout.setPadding(
+                        mBinding.contentLayout.getPaddingLeft(), h,
+                        mBinding.contentLayout.getPaddingRight(),
+                        mBinding.contentLayout.getPaddingBottom());
+            }
+        });
         mScrollConfig = new ScrollFoldHelper.Config();
         mScrollConfig.forwardToHome = true;
         mScrollConfig.backTopBtn = mBinding.backTopBtn;
+        mScrollConfig.foldRangePx = dp(120);
         mScrollConfig.fold = (scrollY, progress) -> {
             if (mBinding == null) return;
-            if (progress <= 0f) {
-                mBinding.compactBar.setVisibility(View.INVISIBLE);
-            } else {
-                mBinding.compactBar.setVisibility(View.VISIBLE);
-                mBinding.compactBar.setAlpha(progress);
-            }
+            applyFoldProgress(progress);
         };
         ScrollFoldHelper.bind(this, mBinding.scrollView, mScrollConfig);
-        // 标题行量好高度后用实测值当折叠距离（量好之前 helper 用 72dp 兜底）。
-        mBinding.titleRow.post(() -> {
-            if (getView() == null || mBinding == null || mScrollConfig == null) return;
-            if (mBinding.titleRow.getHeight() > 0) mScrollConfig.foldRangePx = mBinding.titleRow.getHeight();
-        });
+        applyFoldProgress(0f);
+    }
+
+    /** 折叠进度 0=展开（30sp 大标题、栏底透明）→1=折叠（18sp 小标题、栏底实色）。 */
+    private void applyFoldProgress(float progress) {
+        if (mBinding == null) return;
+        float scale = 1f - 0.4f * progress;
+        mBinding.titleText.setScaleX(scale);
+        mBinding.titleText.setScaleY(scale);
+        if (mHeaderBg != null) mHeaderBg.setAlpha((int) (255 * progress));
+        int color = ColorUtils.blendARGB(mTitleColorWallpaper, mTitleColorSurface, progress);
+        mBinding.titleText.setTextColor(color);
+        mBinding.searchBtn.setColorFilter(color);
+    }
+
+    /** 主题 attr 取色（HistoryActivity/ProfileBarsChartView 同款写法），取不到用 fallback。 */
+    private int resolveThemeColor(int attr, int fallback) {
+        TypedValue value = new TypedValue();
+        if (requireContext().getTheme().resolveAttribute(attr, value, true) && value.data != 0) {
+            return value.data;
+        }
+        return fallback;
     }
 
     // ------------------------------------------------------------------ groups

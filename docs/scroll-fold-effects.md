@@ -26,11 +26,11 @@
 | 页面 | 大标题折叠 | 底栏下滑隐藏 | 回到顶部 | 标签切换滑动 | 说明 |
 |---|---|---|---|---|---|
 | 首页 VodFragment | 已有（AppBar 滚动收起，分类栏吸顶） | 已有（`HomeActivity.onContentScrolled`） | 已有（右下角 top FAB） | 新增（容器横向滑入） | 首页三处本来就有，只补第 3 处 |
-| 设置主页面 SettingFragment | 新增（30sp 大标题随内容滚走，顶部小标题淡入） | 新增（滚动转发给 HomeActivity） | 新增（右上角“回到顶部”小按钮，滚过 300dp 出现） | 新增（同上） | 标题行移入 NestedScrollView 内容里；小标题条用 `?attr/colorSurface` 底 |
+| 设置主页面 SettingFragment | 新增（2026-12-10 改为真折叠：标题行钉在顶部，30sp→18sp 缩小、栏底透明→实色） | 新增（滚动转发给 HomeActivity） | 新增（右上角“回到顶部”小按钮，滚过 300dp 出现） | 新增（同上） | 见下“2026-12-10 没有折叠修复” |
 | 设置子页（增强/播放/弹幕/字幕/AI/去广告/详情/账号/个人/TMDB/搜索） | 不做（标准小标题工具栏，本来就没有大标题） | 不做（本次不动；切页时 `HomeActivity.change()` 会把底栏恢复显示） | 不做（同上） | 新增（同上，容器级动画覆盖全部 fragment 切换） | 子页不是主页面；10 个子页各改布局+代码动静太大，收益低 |
 | 追更/我的页 ProfileActivity | 新增（22sp“我的”页头随内容滚走，Activity 工具栏标题“我的”留在顶部当小标题） | 不适用（独立 Activity，没有 HomeActivity 的底栏） | 新增（右上角“回到顶部”小按钮） | 不适用（不是 tab 宿主） | 页头移入 ScrollView 内容里 |
 | 实验室/本地源 LabActivity | 不做（标准工具栏标题，无大标题；开发者工具页） | 不适用（独立 Activity，无底栏） | 不做 | 不适用 | 工具页不套这套效果 |
-| 短剧 ShortDramaActivity | 不做（全屏视频上下滑的沉浸页，无页面标题） | 不做（底栏是它自己的剧场导航 推荐/剧场/历史/首页，不是 HomeActivity 底栏） | 不做 | 不做（模式切换是换内容，不是 tab 切页） | 沉浸页不硬套 |
+| 短剧 ShortDramaActivity | 剧场频道条折叠（2026-12-10 新增：网格下滑频道条收起、上滑回来；推荐页仍不动） | 不做（底栏是它自己的剧场导航 推荐/剧场/历史/首页，不是 HomeActivity 底栏） | 新增（2026-12-10：剧场网格滚过 3 行出“回到顶部”，点它回顶并展开频道条） | 不做（模式切换是换内容，不是 tab 切页） | 见下“2026-12-10 没有折叠修复”；两级滑动、频道切换、换源都不动 |
 | 详情页 VideoActivity / TmdbDetailActivity | 不做（播放器页，无大标题；播放器控制条已有自己的显隐） | 不适用（无底栏） | 不做 | 不适用 | 播放器页不动 |
 | 直播 LiveActivity | 不做（全屏播放器） | 不适用 | 不做 | 不适用 | 同上 |
 
@@ -41,11 +41,14 @@
   同一个 `bind()` 调用。`bind()` 里只做：转发 dy 给 `HomeActivity.onContentScrolled`
  （仅当前可见页）、按 300dp 阈值开关回顶按钮（点它 `smoothScrollTo(0, 0)`）、
   按折叠距离算进度回调。回顶按钮文案 `@string/back_to_top`（三语言都加了）。
-- `SettingFragment`：`fragment_setting.xml` 根改 FrameLayout；标题行移入
-  NestedScrollView 内容首位（初始外观不变）；顶部叠一个 56dp 小标题条
-  `#compactBar`（`?attr/colorSurface` 底，小标题+搜索，初始 invisible，按折叠
-  进度改 alpha）；右上角 `#backTopBtn` 小按钮。折叠距离用标题行实测高度
-  （`titleRow.post` 量，量好前 helper 用 72dp 兜底）。
+- `SettingFragment`（2026-12-10 改为真折叠，见下）：`fragment_setting.xml` 根
+  FrameLayout；标题行 `#titleRow` 移出 NestedScrollView、钉在顶部（内容
+  `paddingTop` 留出标题栏高度，量好实测高度后校准一次）；下滑时标题
+  30sp→18sp 缩小（`titleText` scale 1.0→0.6，左中 pivot）、栏底
+  `colorSurface` 透明→实色、标题与搜索图标颜色
+  `webhtvColorOnWallpaper`→`colorOnSurface` 插值，折叠距离固定 120dp；
+  右上角 `#backTopBtn` 小按钮。`#compactBar` 已删（v127 的小标题淡入方案
+  随本次修复移除）。
 - `ProfileFragment`：`fragment_profile.xml` 根改 FrameLayout；页头移入 ScrollView
   内容首位；右上角 `#backTopBtn` 小按钮。
 - `HomeActivity.changeFragment()`：切页时容器横向滑入——新页从滑动方向
@@ -66,3 +69,46 @@
 
 整笔提交 revert 即可（布局改动随提交一起回退；字符串 `back_to_top` 留在
 strings 里无害，下次用到再说）。
+
+## 2026-12-10 没有折叠修复
+
+用户 2026-12-10 07:37 发两张截图只说“没有折叠”。
+
+### 根因（代码+截图核实，不是猜的）
+
+1. **设置页 v127 没有真折叠**：大标题行放在 NestedScrollView 内容里，随内容
+   一起滚走；顶部另有一条 56dp 小标题条按进度淡入。标题本身从不收缩，折叠
+   全程只走标题行高度约 64dp，正常/快速滑动时肉眼看不出。截图证实机制
+   部分在工作（小标题条已出现、“回到顶部”已出现），用户抱怨的是缺少
+   收缩本身，不是监听没接上。参考录屏里的大标题是钉在原地由大变小、
+   不是滚走。
+2. **剧场频道条 v127 完全没做折叠**：`activity_short_drama.xml` 里频道条钉在
+   `#theaterBox` 顶部，网格上没有任何 `OnScrollListener`，也没有回到顶部。
+   用户把剧场截图也发来，说明他也要剧场折叠。
+3. **截图 1 顶部红色滚动文字（“…地方 - 黄霄雲”）不是咱们的**：全仓 grep
+   没有 `黄霄雲`/`遥远地方`；`marquee` 只在 History/Keep 列表行标题里。
+   那是音乐 App 的悬浮歌词（和参考录屏同一首歌），盖在咱们 App 上面，
+   不是咱们的 bug，不修。
+4. **剧场截图右下角“↑”圆按钮也不是咱们的**：`ic_fab_top` 只在
+   profile/vod/setting 三个 fragment 里用，ShortDramaActivity 里没有。
+   应是别的 App 的悬浮按钮。本次给剧场加了自己的回到顶部按钮。
+
+### 修法
+
+- 设置页真折叠（上文“实现”已更新）：标题行钉顶，缩放+栏底 alpha+颜色
+  插值，折叠距离 120dp。`ProfileFragment`（“我的”页）仍是 v127 的滚走
+  式折叠，用户没报它；如要改，按设置页同一套做法（页头钉顶+缩放）即可。
+- 剧场频道条：网格挂 `OnScrollListener`，下滑累计 24dp 收起、上滑回来
+  或到顶回来；收起时频道条与网格一起向上滑出，动画结束再把频道条置
+  GONE、位移清零（位移抵消布局回填，不跳）；展开反向。频道切换/换源/
+  切模式时复位到展开态；切频道成功后若折叠中则展开。网格滚过 3 行出
+  剧场回到顶部按钮（右下角，避开 58dp 剧场导航），点它回顶并展开频道条。
+  两级滑动（推荐页 ViewPager2）、频道切换、换源、剧场导航都不动。
+- 约束不变：只动位移/透明度/可见性，不做逐帧捕获，不碰玻璃；TV 不动。
+
+### 验证（真机，待用户）
+
+- 设置页：下滑“设置”由 30sp 缩到 18sp、栏底由透明变实色；滚远出
+  “回到顶部”，点它回顶；底栏显隐照常；还卡不卡。
+- 剧场：网格下滑频道条收起、上滑回来；滚过 3 行出回到顶部，点它回顶
+  并展开频道条；切频道/换源/两级滑动照常。

@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- BieCuiLe-style grouped settings page: big title + search icon, groups are built
      dynamically by SettingFragment into #groupsContainer (one MaterialCardView per group).
-     滑动/折叠（docs/scroll-fold-effects.md）：大标题行在滚动内容里随内容滚走，
-     顶部小标题 #compactBar 按滚动进度淡入；滚过 300dp 右上角出 #backTopBtn 回到顶部。 -->
+     滑动/折叠（docs/scroll-fold-effects.md）：标题行钉在顶部真折叠——下滑时标题由 30sp
+     缩到 18sp、标题栏底由透明变实色；内容顶部留出标题栏高度；滚过 300dp 右上角出
+     #backTopBtn 回到顶部。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -17,42 +18,11 @@
         android:overScrollMode="never">
 
         <LinearLayout
+            android:id="@+id/contentLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <androidx.appcompat.widget.LinearLayoutCompat
-                android:id="@+id/titleRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="16dp"
-                android:paddingTop="16dp"
-                android:paddingEnd="16dp"
-                android:paddingBottom="8dp">
-
-                <com.google.android.material.textview.MaterialTextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/nav_setting"
-                    android:textColor="?attr/webhtvColorOnWallpaper"
-                    android:textSize="30sp"
-                    android:textStyle="bold" />
-
-                <androidx.appcompat.widget.AppCompatImageView
-                    android:id="@+id/searchBtn"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:padding="6dp"
-                    android:src="@drawable/ic_search"
-                    android:tint="?attr/webhtvColorOnWallpaper" />
-
-            </androidx.appcompat.widget.LinearLayoutCompat>
+            android:orientation="vertical"
+            android:paddingTop="60dp">
 
             <LinearLayout
                 android:id="@+id/groupsContainer"
@@ -67,30 +37,32 @@
 
     </androidx.core.widget.NestedScrollView>
 
-    <!-- 折叠后的小标题：大标题滚走后按进度淡入（小标题+搜索，点搜索同大标题的搜索）。 -->
+    <!-- 折叠标题栏：钉在顶部，下滑时标题由 30sp 缩到 18sp、栏底由透明变实色。 -->
     <androidx.appcompat.widget.LinearLayoutCompat
-        android:id="@+id/compactBar"
+        android:id="@+id/titleRow"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="wrap_content"
         android:layout_gravity="top"
         android:background="?attr/colorSurface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="16dp"
-        android:paddingEnd="8dp"
-        android:visibility="invisible">
+        android:paddingTop="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp">
 
         <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/titleText"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/nav_setting"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="18sp"
+            android:textColor="?attr/webhtvColorOnWallpaper"
+            android:textSize="30sp"
             android:textStyle="bold" />
 
         <androidx.appcompat.widget.AppCompatImageView
-            android:id="@+id/compactSearchBtn"
+            android:id="@+id/searchBtn"
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
@@ -98,7 +70,7 @@
             android:focusable="true"
             android:padding="6dp"
             android:src="@drawable/ic_search"
-            android:tint="?attr/colorOnSurface" />
+            android:tint="?attr/webhtvColorOnWallpaper" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 

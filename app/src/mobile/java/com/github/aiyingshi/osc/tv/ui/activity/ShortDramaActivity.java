@@ -1,5 +1,8 @@
 package com.github.aiyingshi.osc.tv.ui.activity;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
@@ -103,6 +106,13 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
     private final List<Vod> theaterList = new ArrayList<>();
     private int selectedChannel = -1;
     private int channelToken;
+    /** 剧场频道条折叠：网格下滑收起、上滑回来（只动位移/可见性，见下 onTheaterGridScrolled）。 */
+    private boolean mChannelBarFolded;
+    private ValueAnimator mChannelFoldAnimator;
+    private Boolean mChannelFoldTarget;
+    private int mChannelBarHeight;
+    private int mChannelFoldDownAccum;
+    private int mChannelFoldUpAccum;
     /** 每次换源后是否已在进剧场时自动拉过一次默认频道（失败不再重复拉）。 */
     private boolean defaultChannelTried;
     private PageHolder activeHolder;
@@ -151,6 +161,16 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         gridAdapter = new GridAdapter();
         mBinding.grid.setLayoutManager(new GridLayoutManager(this, 3));
         mBinding.grid.setAdapter(gridAdapter);
+        mBinding.grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                onTheaterGridScrolled(dy);
+            }
+        });
+        mBinding.theaterBackTopBtn.setOnClickListener(v -> {
+            mBinding.grid.smoothScrollToPosition(0);
+            if (mChannelBarFolded) animateChannelBarFold(false);
+        });
         channelAdapter = new TypeAdapter(this);
         mBinding.channelBar.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         mBinding.channelBar.setAdapter(channelAdapter);
@@ -239,6 +259,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
     // --- source loading -------------------------------------------------
 
     private void loadSource(Site site) {
+        resetChannelBarFold();
         stopPlayer();
         showState(null, false);
         mBinding.progress.setVisibility(View.VISIBLE);
@@ -315,6 +336,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
     // 显式 setSelected(0) 落定，不只依赖 addAll 的隐式选中。
 
     private void refreshChannels() {
+        resetChannelBarFold();
         channelAdapter.clear();
         if (channelTypes.isEmpty()) {
             selectedChannel = -1;
@@ -390,6 +412,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
                 gridAdapter.notifyDataSetChanged();
                 showState(null, false);
                 mBinding.grid.post(() -> mBinding.grid.scrollToPosition(0));
+                if (mChannelBarFolded) animateChannelBarFold(false);
             });
         });
     }
@@ -875,6 +898,8 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
 
     private void setMode(Mode target) {
         mode = target;
+        resetChannelBarFold();
+        if (target != Mode.THEATER) mBinding.theaterBackTopBtn.setVisibility(View.GONE);
         mBinding.pager.setVisibility(target == Mode.FEED ? View.VISIBLE : View.GONE);
         mBinding.theaterBox.setVisibility(target == Mode.THEATER ? View.VISIBLE : View.GONE);
         mBinding.historyList.setVisibility(target == Mode.HISTORY ? View.VISIBLE : View.GONE);
@@ -886,6 +911,112 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         if (target == Mode.FEED && player != null && player.getMediaItemCount() > 0 && currentPage >= 0) player.play();
         if (target == Mode.THEATER) syncTheaterGrid();
         if (target == Mode.HISTORY) reloadHistory();
+    }
+
+    // --- theater channel bar fold ----------------------------------------
+    //
+    // 剧场频道条折叠（2026-12-10 修“没有折叠”）：v127 只做了底栏与回顶，频道条
+    // 一直钉在顶部。网格下滑累计 24dp 收起频道条、上滑回来，只动位移/可见性：
+    // 收起时频道条与网格一起向上滑出，动画结束再把频道条置 GONE、位移清零——
+    // 位移恰好抵消布局回填的跳变，网格内容不跳；展开时反向，先恢复可见并把
+    // 位移压到 -barHeight 再滑回 0。频道切换/换源/切模式时复位到展开态。
+    // 网格滚过 3 行出现剧场回到顶部按钮，点它回顶并展开频道条。
+
+    private void onTheaterGridScrolled(int dy) {
+        if (mode != Mode.THEATER) return;
+        GridLayoutManager manager = (GridLayoutManager) mBinding.grid.getLayoutManager();
+        boolean showTop = manager != null && manager.findFirstVisibleItemPosition() > 2;
+        if (showTop != (mBinding.theaterBackTopBtn.getVisibility() == View.VISIBLE)) {
+            mBinding.theaterBackTopBtn.setVisibility(showTop ? View.VISIBLE : View.GONE);
+        }
+        if (mChannelFoldAnimator != null && mChannelFoldAnimator.isRunning()) return;
+        if (mBinding.channelBar.getVisibility() != View.VISIBLE && !mChannelBarFolded) return;
+        if (dy > 0) {
+            mChannelFoldDownAccum += dy;
+            mChannelFoldUpAccum = 0;
+            if (!mChannelBarFolded && mChannelFoldDownAccum > ResUtil.dp2px(24)) animateChannelBarFold(true);
+        } else if (dy < 0) {
+            mChannelFoldUpAccum += -dy;
+            mChannelFoldDownAccum = 0;
+            if (mChannelBarFolded) animateChannelBarFold(false);
+        } else if (mChannelBarFolded && !mBinding.grid.canScrollVertically(-1)) {
+            animateChannelBarFold(false);
+        }
+    }
+
+    private void animateChannelBarFold(boolean fold) {
+        if (mChannelFoldAnimator != null && mChannelFoldAnimator.isRunning()
+                && mChannelFoldTarget != null && mChannelFoldTarget == fold) return;
+        int barHeight = mBinding.channelBar.getHeight();
+        if (barHeight <= 0) barHeight = mChannelBarHeight;
+        if (barHeight <= 0) return;
+        mChannelBarHeight = barHeight;
+        cancelChannelFoldAnimator();
+        mChannelFoldTarget = fold;
+        final View bar = mBinding.channelBar;
+        final View grid = mBinding.grid;
+        mChannelFoldAnimator = ValueAnimator.ofFloat(0f, 1f);
+        mChannelFoldAnimator.setDuration(200);
+        mChannelFoldAnimator.setInterpolator(new DecelerateInterpolator());
+        if (fold) {
+            mChannelFoldAnimator.addUpdateListener(a -> {
+                float t = -barHeight * (float) a.getAnimatedValue();
+                bar.setTranslationY(t);
+                grid.setTranslationY(t);
+            });
+            mChannelFoldAnimator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (animation != mChannelFoldAnimator) return;
+                    bar.setVisibility(View.GONE);
+                    bar.setTranslationY(0f);
+                    grid.setTranslationY(0f);
+                    mChannelBarFolded = true;
+                    mChannelFoldAnimator = null;
+                    mChannelFoldTarget = null;
+                }
+            });
+        } else {
+            bar.setVisibility(View.VISIBLE);
+            bar.setTranslationY(-barHeight);
+            grid.setTranslationY(-barHeight);
+            mChannelFoldAnimator.addUpdateListener(a -> {
+                float t = -barHeight * (1f - (float) a.getAnimatedValue());
+                bar.setTranslationY(t);
+                grid.setTranslationY(t);
+            });
+            mChannelFoldAnimator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (animation != mChannelFoldAnimator) return;
+                    bar.setTranslationY(0f);
+                    grid.setTranslationY(0f);
+                    mChannelBarFolded = false;
+                    mChannelFoldAnimator = null;
+                    mChannelFoldTarget = null;
+                }
+            });
+        }
+        mChannelFoldAnimator.start();
+    }
+
+    private void cancelChannelFoldAnimator() {
+        if (mChannelFoldAnimator != null) {
+            ValueAnimator animator = mChannelFoldAnimator;
+            mChannelFoldAnimator = null;
+            mChannelFoldTarget = null;
+            animator.cancel();
+        }
+    }
+
+    /** 取消频道条折叠动画并恢复展开态（位移清零、标记复位）；可见性由调用处原有逻辑决定。 */
+    private void resetChannelBarFold() {
+        cancelChannelFoldAnimator();
+        mBinding.channelBar.setTranslationY(0f);
+        mBinding.grid.setTranslationY(0f);
+        mChannelBarFolded = false;
+        mChannelFoldDownAccum = 0;
+        mChannelFoldUpAccum = 0;
     }
 
     private void reloadHistory() {
