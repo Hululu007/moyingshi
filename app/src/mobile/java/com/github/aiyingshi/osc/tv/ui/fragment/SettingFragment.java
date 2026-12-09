@@ -39,7 +39,6 @@ import com.github.aiyingshi.osc.tv.event.RefreshEvent;
 import com.github.aiyingshi.osc.tv.following.FollowingReminderScheduler;
 import com.github.aiyingshi.osc.tv.following.FollowingSettings;
 import com.github.aiyingshi.osc.tv.gitcloud.GitCloudAccountStore;
-import com.github.aiyingshi.osc.tv.glass.GlassSurface;
 import com.github.aiyingshi.osc.tv.impl.Callback;
 import com.github.aiyingshi.osc.tv.impl.ConfigListener;
 import com.github.aiyingshi.osc.tv.impl.LiveListener;
@@ -343,14 +342,6 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         card.setCardElevation(0);
         card.setCardBackgroundColor(getResources().getColor(R.color.setting_card_bg, requireContext().getTheme()));
         card.setUseCompatPadding(false);
-        // Liquid glass: the card itself refracts the wallpaper; its rows stay
-        // transparent on top of it. The card fill becomes the glass overlay.
-        if (GlassSurface.isEnabled()) {
-            card.setCardBackgroundColor(android.graphics.Color.TRANSPARENT);
-            GlassSurface.attach(card, 24f,
-                    getResources().getColor(R.color.setting_card_bg, requireContext().getTheme()),
-                    null, false);
-        }
         LinearLayout rows = new LinearLayout(requireContext());
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setLayoutParams(new LinearLayout.LayoutParams(
@@ -381,13 +372,6 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         } else {
             binding.subtitle.setVisibility(View.GONE);
         }
-        // Liquid glass: the card fill is translucent over the wallpaper, so
-        // the light-grey subtitle (#96969C) falls below readable contrast;
-        // use the darker value colour while glass is on (glass off keeps
-        // the original subtitle colour, as in the reference screenshot).
-        if (GlassSurface.isEnabled()) {
-            binding.subtitle.setTextColor(getResources().getColor(R.color.setting_card_value, requireContext().getTheme()));
-        }
         binding.value.setVisibility(View.GONE);
         if (rowId != null) mValueViews.put(rowId, binding.value);
         binding.getRoot().setOnClickListener(v -> onClick.run());
@@ -401,22 +385,9 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         binding.icon.setImageResource(iconRes);
         binding.title.setText(titleRes);
         if (rowId != null) mValueViews.put(rowId, binding.value);
-        // Same contrast fix as addRow: the address line uses the subtitle
-        // colour, which is unreadable on the translucent glass card.
-        if (GlassSurface.isEnabled()) {
-            binding.value.setTextColor(getResources().getColor(R.color.setting_card_value, requireContext().getTheme()));
-        }
         binding.getRoot().setOnClickListener(v -> onRowClick.run());
         binding.homeBtn.setOnClickListener(v -> onHome.run());
         binding.historyBtn.setOnClickListener(v -> onHistory.run());
-        // Liquid glass: the two square buttons refract the wallpaper (their
-        // solid shape_item fill becomes the glass overlay).
-        if (GlassSurface.isEnabled()) {
-            int itemFill = androidx.core.content.ContextCompat.getColorStateList(
-                    requireContext(), R.color.selector_item).getDefaultColor();
-            GlassSurface.wrap(binding.homeBtn, 4f, itemFill);
-            GlassSurface.wrap(binding.historyBtn, 4f, itemFill);
-        }
         return binding.getRoot();
     }
 

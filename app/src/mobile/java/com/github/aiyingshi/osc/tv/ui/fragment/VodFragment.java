@@ -39,7 +39,6 @@ import com.github.aiyingshi.osc.tv.bean.Value;
 import com.github.aiyingshi.osc.tv.bean.Vod;
 import com.github.aiyingshi.osc.tv.databinding.AdapterWidgetSectionBinding;
 import com.github.aiyingshi.osc.tv.databinding.FragmentVodBinding;
-import com.github.aiyingshi.osc.tv.glass.GlassSurface;
 import com.github.aiyingshi.osc.tv.widget.WidgetItem;
 import com.github.aiyingshi.osc.tv.widget.WidgetManager;
 import com.github.aiyingshi.osc.tv.event.CastEvent;
@@ -200,9 +199,8 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
         setGlassSurfaces();
     }
 
-    /** 首页玻璃面：3 个 FAB 用真折射玻璃圆（与设置卡片同一套玻璃，见 GlassSurface）。
-     * 首页内容是滚动的海报/列表，没有静态壁纸可模糊，真模糊只在设置页（壁纸静止）做，
-     * 见 ThemeController.applyWallpaperBlur。 */
+    /** 首页玻璃面：3 个 FAB 用半透明底（与设置卡片同一套玻璃）。首页内容是滚动的海报/列表，
+     * 没有静态壁纸可模糊，真模糊只在设置页（壁纸静止）做，见 ThemeController.applyWallpaperBlur。 */
     private void setGlassSurfaces() {
         setFabGlass(mBinding.browse);
         setFabGlass(mBinding.link);
@@ -210,16 +208,7 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
     }
 
     private void setFabGlass(com.google.android.material.floatingactionbutton.FloatingActionButton fab) {
-        if (GlassSurface.isEnabled()) {
-            // Liquid glass: transparent tint so the tracked glass circle
-            // behind the FAB shows through; it follows the FAB's position,
-            // size, scale and visibility (see GlassSurface.trackFab).
-            fab.setBackgroundTintList(ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
-            GlassSurface.trackFab((ViewGroup) fab.getParent(), fab,
-                    requireContext().getColor(R.color.setting_card_bg));
-        } else {
-            fab.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.setting_card_bg)));
-        }
+        fab.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.setting_card_bg)));
     }
 
     @Override
