@@ -2,6 +2,10 @@
 
 审计日期：2026-08-20（Asia/Shanghai）
 
+> 2026-12-09：E-SP14-SKIP-TRACE 诊断完成、不是生产修复。真实Activity对照四次路径测试通过，但有skip录像推进间隔759/784ms（停帧+黑画面），无skip约34ms，体验不等同；临时日志/新隔离包已撤回，正式包与队列保护未变。结果/时基限度/回退见 [E-SP14唯一任务记录](E-SP14-exo-next-episode-preload.md#当前诊断e-sp14-skip-trace2026-12-09-1033-cst)。
+
+## 独立应用功能（不改变 Exo / MPV 上游任务顺序）
+
 - 2026-12-02 来源移动端音频小窗记录：[手机音频小窗](MOBILE-AUDIO-MINI-player.md)；当前分支整合/验证见 C132，来源设备结论不代表本地验收。
 - 2026-12-02 来源P13记录：[MPV Vulkan能力与有界恢复](P13-mpv-vulkan-capabilities.md)；来源设备结论是历史证据，当前dev2合并/验收见C134，不视为本地已验证。
 
