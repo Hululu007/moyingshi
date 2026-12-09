@@ -95,10 +95,14 @@ object GlassSurface {
         if (scheduledGeneration != scrollGeneration) return@Runnable
         scrollPaused = false
         refreshAllCaptures()
+        refreshAllNavCaptures()
     }
 
     /** Live captures, weak so a destroyed surface never keeps its activity alive. */
     private val liveCaptures = WeakHashMap<GlassSurfaceCapture, Boolean>()
+
+    /** Live bottom-bar captures: same pause/refresh as [liveCaptures], separate type. */
+    private val liveNavCaptures = WeakHashMap<GlassBackdropCapture, Boolean>()
 
     /** One scroll watcher per content root (keyed weak by the root). */
     private val scrollWatchers = WeakHashMap<ViewGroup, ViewTreeObserver>()
@@ -130,6 +134,23 @@ object GlassSurface {
     @JvmStatic
     fun refreshAllCaptures() {
         val captures = liveCaptures.keys.toList()
+        for (capture in captures) capture.refresh()
+    }
+
+    @JvmStatic
+    fun registerNavCapture(capture: GlassBackdropCapture) {
+        liveNavCaptures[capture] = true
+    }
+
+    @JvmStatic
+    fun unregisterNavCapture(capture: GlassBackdropCapture) {
+        liveNavCaptures.remove(capture)
+    }
+
+    /** Re-runs the capture once for the bottom bar (called on scroll idle). */
+    @JvmStatic
+    fun refreshAllNavCaptures() {
+        val captures = liveNavCaptures.keys.toList()
         for (capture in captures) capture.refresh()
     }
 
