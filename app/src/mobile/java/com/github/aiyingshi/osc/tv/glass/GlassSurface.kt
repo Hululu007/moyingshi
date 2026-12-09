@@ -11,6 +11,7 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -270,17 +271,35 @@ object GlassSurface {
         val glass = GlassSurfaceView(view.context)
         glass.cornerRadiusDp = cornerRadiusDp
         glass.setOverlay(fillColor, selectedFillColor)
-        wrapper.addView(glass, ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-        ))
-        view.layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-        )
+        // The glass must not take part in the wrapper's wrap_content
+        // measurement: a MATCH_PARENT glass child makes a WRAP_CONTENT
+        // wrapper fill the available space, which squeezes weight siblings
+        // to zero — that is how the settings config rows lost their title
+        // and address text and the two square buttons merged into one wide
+        // box. Start the glass at 0 and size it to the wrapper once laid
+        // out; the wrapper then sizes to the wrapped view alone.
+        wrapper.addView(glass, ViewGroup.LayoutParams(0, 0))
+        // Keep the wrapped view's own size mode (WRAP_CONTENT stays
+        // WRAP_CONTENT); MATCH_PARENT inside the wrapper is what stretched
+        // the button to the wrapper's width.
+        val viewWidth = params?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
+        val viewHeight = params?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
+        view.layoutParams = FrameLayout.LayoutParams(viewWidth, viewHeight, Gravity.CENTER)
         view.background = null
         view.foreground = rippleForeground(view.context, cornerRadiusDp)
         wrapper.addView(view)
         parent.addView(wrapper, index)
         glass.bindLive(wrapper)
+        wrapper.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val w = v.width
+            val h = v.height
+            val lp = glass.layoutParams
+            if (lp != null && (lp.width != w || lp.height != h)) {
+                lp.width = w
+                lp.height = h
+                glass.layoutParams = lp
+            }
+        }
         return wrapper
     }
 

@@ -154,3 +154,7 @@
   捕获、liquid_glass 开关行为、TV。备选比较：不改（卡顿留着）、节流（降频捕获，
   慢拖时仍每帧重画）、滚动暂停（选定：滑动时零捕获成本、停下立即刷新，改动最小且
   覆盖所有滚动容器）。
+
+- 2026-12-09 用户发两张截图对比：玻璃版设置页站点三行（点播/直播/壁纸）名字+地址全看不见、两个小按钮合成一个宽空框（只有一个房子图标），通用行副标题淡到几乎看不见；要改成第 3 张图的样子（名字+地址可见、两个小按钮分开、副标题清晰可读）。
+  根因两处（已按代码核实）：(1) GlassSurface.wrap() 把被包 view 的 params 改成 MATCH_PARENT，包它的 WRAP_CONTENT FrameLayout 在横向 LinearLayout 里被 MATCH_PARENT 孩子撑满整行宽，weight=1 的文字区被挤到 0 宽（标题/地址消失），第二个按钮没空间（只剩一个居中的房子图标）。(2) 副标题/地址行用 #96969C，在半透明玻璃卡片（壁纸透出来）上对比度不够；同一张坏图里 #55555A 的“跟随系统”仍清晰可读。
+  修法（task setting-glass-text）：wrap() 保留被包 view 原宽高模式（WRAP_CONTENT 仍是 WRAP_CONTENT，居中），玻璃先 0x0、wrapper 布局完后按实测尺寸重设（OnLayoutChangeListener + 尺寸 guard 防循环）；SettingFragment 玻璃开时把副标题/value 文字色改成 setting_card_value（#55555A），玻璃关时保持原色。玻璃效果、行行为、TV 不动；wrap() 唯一调用点就是这两个小按钮。

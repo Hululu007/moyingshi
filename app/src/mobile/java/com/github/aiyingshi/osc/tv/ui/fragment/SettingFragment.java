@@ -381,6 +381,13 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         } else {
             binding.subtitle.setVisibility(View.GONE);
         }
+        // Liquid glass: the card fill is translucent over the wallpaper, so
+        // the light-grey subtitle (#96969C) falls below readable contrast;
+        // use the darker value colour while glass is on (glass off keeps
+        // the original subtitle colour, as in the reference screenshot).
+        if (GlassSurface.isEnabled()) {
+            binding.subtitle.setTextColor(getResources().getColor(R.color.setting_card_value, requireContext().getTheme()));
+        }
         binding.value.setVisibility(View.GONE);
         if (rowId != null) mValueViews.put(rowId, binding.value);
         binding.getRoot().setOnClickListener(v -> onClick.run());
@@ -394,6 +401,11 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         binding.icon.setImageResource(iconRes);
         binding.title.setText(titleRes);
         if (rowId != null) mValueViews.put(rowId, binding.value);
+        // Same contrast fix as addRow: the address line uses the subtitle
+        // colour, which is unreadable on the translucent glass card.
+        if (GlassSurface.isEnabled()) {
+            binding.value.setTextColor(getResources().getColor(R.color.setting_card_value, requireContext().getTheme()));
+        }
         binding.getRoot().setOnClickListener(v -> onRowClick.run());
         binding.homeBtn.setOnClickListener(v -> onHome.run());
         binding.historyBtn.setOnClickListener(v -> onHistory.run());
