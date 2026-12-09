@@ -98,6 +98,9 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     private boolean wideWindow;
     private int currentPosition;
     private boolean returnVodFromEnhance;
+    // Activity 没有 isResumed()（那是 Fragment 的方法），用字段跟踪 resumed 状态，
+    // 供 changeFragment 判断是否做标签切换过场动画。
+    private boolean resumed;
     private GlassNavState glassState;
     private GlassBackdropCapture glassCapture;
     private boolean navShown = true;
@@ -152,10 +155,17 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (mBinding.navigation.getMenu().findItem(R.id.following).isVisible() != FollowingSettings.isEnabled()
                 || mBinding.navigation.getMenu().findItem(R.id.drama).isVisible() != (DramaSites.hasDramaSites() && Setting.isShortDramaCollected())
                 || lastLabNav != Setting.isLabNav()) setNavigation();
         updateFollowingBadge();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        resumed = false;
     }
 
     @Override
@@ -629,7 +639,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             if (position >= 1) ThemeController.applyWallpaperBlur(this);
             else ThemeController.applyWallpaperBlur(this, 3);
             // 底部标签切换横向滑动过场：新页从滑动方向滑入（只动位移+透明度）。
-            if (isResumed()) animateTabSwitch(oldPosition, position);
+            if (resumed) animateTabSwitch(oldPosition, position);
         }
         refreshWebHomeChromeLayout();
         return changed;
@@ -638,7 +648,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     /**
      * 底部标签切换横向滑动过场：新页从滑动方向滑入（32dp 位移 + 淡入，200ms）。
      * 只动位移和透明度，不做逐帧位图捕获。快速连点时取消上一次动画再起新的，
-     * 不攒状态。初始加载与旋转恢复时不走这里（isResumed 为假）。
+     * 不攒状态。初始加载与旋转恢复时不走这里（resumed 为假）。
      */
     private void animateTabSwitch(int oldPosition, int newPosition) {
         if (mBinding == null || oldPosition == newPosition) return;
