@@ -16,6 +16,8 @@ import android.view.animation.DecelerateInterpolator;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
@@ -152,12 +154,30 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         channelAdapter = new TypeAdapter(this);
         mBinding.channelBar.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         mBinding.channelBar.setAdapter(channelAdapter);
+        applyChannelBarInsets();
         historyAdapter = new HistoryAdapter();
         mBinding.historyList.setLayoutManager(new LinearLayoutManager(this));
         mBinding.historyList.setAdapter(historyAdapter);
         setMode(Mode.FEED);
         if (current == null) showState(getString(R.string.drama_empty), false);
         else loadSource(current);
+    }
+
+    // 剧场频道条贴着屏幕顶边：手机主题状态栏透明且本页不吃 WindowInsets，
+    // 频道条只有 6dp 上边距，伸进状态栏区域导致点不到。按 AudioActivity 的
+    // 写法，把状态栏（含刘海）高度加到频道条的上边距上，让它完整落在状态栏下面。
+    private void applyChannelBarInsets() {
+        int barLeft = mBinding.channelBar.getPaddingLeft();
+        int barTop = mBinding.channelBar.getPaddingTop();
+        int barRight = mBinding.channelBar.getPaddingRight();
+        int barBottom = mBinding.channelBar.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(mBinding.getRoot(), (view, insets) -> {
+            int top = insets.getInsets(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout()).top;
+            mBinding.channelBar.setPadding(barLeft, barTop + top, barRight, barBottom);
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(mBinding.getRoot());
+        mBinding.getRoot().post(() -> ViewCompat.requestApplyInsets(mBinding.getRoot()));
     }
 
     @Override

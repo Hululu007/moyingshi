@@ -70,6 +70,24 @@
 - v123（1d10bab79）上线频道列表；用户报黑屏后 2ab034823 曾整段撤回（构建已由主 agent 取消，未发版）；本次任务以 `git revert 2ab034823` 恢复频道列表，再叠加上述黑屏修复，合为一笔原子提交。
 - 新增验收：进剧场立刻有默认频道内容、首频道高亮；重叠加载不再留空网格；无内容时显示“这个源暂时没有短剧”而不是黑屏；切频道失败保留旧内容并提示。
 
+## 频道条顶到状态栏（2026-12-09）
+
+### 现象
+
+v125 截图：剧场内容正常、男频蓝色选中态正常，但频道条贴着屏幕最顶边，几乎没有上边距，用户说点不到它。
+
+### 根因
+
+- 手机主题（`app/src/mobile/res/values/styles.xml`）状态栏透明（`statusBarColor` transparent、`windowDrawsSystemBarBackgrounds` true），页面是 edge-to-edge。
+- `ShortDramaActivity` 全页没有任何 WindowInsets 处理，布局根 `FrameLayout` 也没有 `fitsSystemWindows`；`theaterBox` 从 y=0 开始，`channelBar` 只有 6dp 上边距，频道 chip 的上半截伸进状态栏区域——那块区域的触摸归系统，点不到。
+- 推荐 FEED 是全屏视频页、历史是可滚动列表，顶到状态栏不影响使用，所以只有剧场频道条中招。
+
+### 修法
+
+- 新增 `ShortDramaActivity.applyChannelBarInsets()`，在 `initView()` 里频道条配好后调用，按项目已有写法（`AudioActivity.applyAudioInsets()`）：先记下频道条原有四边 padding，`ViewCompat.setOnApplyWindowInsetsListener` 在根布局上读 `statusBars() | displayCutout()` 的 top inset，加到频道条上边距上（6dp + 状态栏高度），其余三边不动；监听返回 insets 不消费；再 `requestApplyInsets` + post 一次重发。
+- 只动频道条的上边距；频道样式、网格、底栏、频道切源逻辑（loadSource token 守卫、syncTheaterGrid）、玻璃相关一字未动。
+- 验收：频道条完整落在状态栏下面，一排频道都能点到并切内容。
+
 ## 回滚
 
 Revert 本提交即可。行为回退到：剧场只有推荐网格，无频道条。
