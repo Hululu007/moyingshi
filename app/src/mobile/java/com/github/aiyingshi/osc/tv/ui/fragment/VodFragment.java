@@ -1,5 +1,8 @@
 package com.github.aiyingshi.osc.tv.ui.fragment;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.net.Uri;
 import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
@@ -7,6 +10,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -111,6 +115,14 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
     private String mChromeMode = WebHomeChrome.NORMAL;
     private int mHomeWebTopMargin;
     private Device pendingApkDevice;
+    /** 首页分类栏折叠：AppBar 收到底、分类栏吸顶后，网格继续下滑收起分类栏、上滑回来（只动位移/可见性，见下 onTypeBarScrolled）。 */
+    private boolean mTypeBarFolded;
+    private ValueAnimator mTypeBarFoldAnimator;
+    private Boolean mTypeBarFoldTarget;
+    private int mTypeBarHeight;
+    private int mTypeBarFoldDownAccum;
+    private int mTypeBarFoldUpAccum;
+    private boolean mAppBarCollapsed;
 
     // 首页轮播横幅（B1）：自动轮播，4 秒一页；用户拖动时暂停。
     private BannerAdapter mBannerAdapter;
@@ -165,7 +177,133 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
     public void onContentScrolled(int dy, boolean atTop) {
         if (!isVisible() || getActivity() == null) return;
         if (mWeb != null && mWeb.isVisible()) return;
+        onTypeBarScrolled(dy, atTop);
         if (getActivity() instanceof HomeActivity) ((HomeActivity) getActivity()).onContentScrolled(dy, atTop);
+    }
+
+    // --- home type bar fold --------------------------------------------
+    //
+    // 首页分类栏折叠（2026-12-10 第二次“没有折叠”）：逐帧核实用户录屏看的是
+    // 首页点播页、不是剧场——剧场常驻 58dp 剧场导航且没有首页底栏药丸，录屏
+    // 里底栏药丸随滚动显隐、随后出现首页站名/搜索条/继续观看；设置页、我的
+    // 页在同一录屏里折叠正常，唯一不动的是首页分类栏。首页里工具栏/搜索条/
+    // 横幅/继续观看都随 AppBar 收起，唯独分类栏故意吸顶（无
+    // layout_scrollFlags）钉在顶部不动。做法与底栏、剧场频道条同一套：AppBar
+    // 收到底后网格下滑累计 24dp 收起、上滑累计 12dp 或回顶回来；收起时分类
+    // 栏与 pager 一起向上滑出，动画结束再把分类栏置 GONE、位移清零——位移恰
+    // 好抵消布局回填的跳变，网格内容不跳；展开时反向。切分类/换站/回首页时
+    // 复位到展开态。只动位移/可见性。
+    //
+    // 另：v128 的剧场频道条折叠代码复核无问题——监听挂在剧场网格 RecyclerView
+    // 上、24dp 阈值换算正确、复位只发生在切频道/换源/切模式、不在滚动时；录
+    // 屏里根本没进过剧场，所以它没被验到，也不是这次“没有折叠”的原因，不动它。
+
+    private void onTypeBarScrolled(int dy, boolean atTop) {
+        if (mBinding == null) return;
+        if (mTypeBarFoldAnimator != null && mTypeBarFoldAnimator.isRunning()) return;
+        if (atTop) {
+            mTypeBarFoldDownAccum = 0;
+            mTypeBarFoldUpAccum = 0;
+            if (mTypeBarFolded) animateTypeBarFold(false);
+            return;
+        }
+        if (dy > 0) {
+            if (!mAppBarCollapsed) return;
+            mTypeBarFoldUpAccum = 0;
+            if (mTypeBarFolded) return;
+            mTypeBarFoldDownAccum += dy;
+            if (mTypeBarFoldDownAccum > ResUtil.dp2px(24)) animateTypeBarFold(true);
+        } else if (dy < 0) {
+            mTypeBarFoldDownAccum = 0;
+            if (!mTypeBarFolded) return;
+            mTypeBarFoldUpAccum += -dy;
+            if (mTypeBarFoldUpAccum > ResUtil.dp2px(12)) animateTypeBarFold(false);
+        }
+    }
+
+    private void animateTypeBarFold(boolean fold) {
+        if (mBinding == null) return;
+        if (mTypeBarFoldAnimator != null && mTypeBarFoldAnimator.isRunning()
+                && mTypeBarFoldTarget != null && mTypeBarFoldTarget == fold) return;
+        int barHeight = mBinding.typeBar.getHeight();
+        if (barHeight <= 0) barHeight = mTypeBarHeight;
+        if (barHeight <= 0) return;
+        mTypeBarHeight = barHeight;
+        final int foldHeight = barHeight;
+        cancelTypeBarFoldAnimator();
+        mTypeBarFoldTarget = fold;
+        final View bar = mBinding.typeBar;
+        final View pager = mBinding.pager;
+        mTypeBarFoldAnimator = ValueAnimator.ofFloat(0f, 1f);
+        mTypeBarFoldAnimator.setDuration(200);
+        mTypeBarFoldAnimator.setInterpolator(new DecelerateInterpolator());
+        if (fold) {
+            mTypeBarFoldAnimator.addUpdateListener(a -> {
+                float t = -foldHeight * (float) a.getAnimatedValue();
+                bar.setTranslationY(t);
+                pager.setTranslationY(t);
+            });
+            mTypeBarFoldAnimator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (animation != mTypeBarFoldAnimator) return;
+                    bar.setVisibility(View.GONE);
+                    bar.setTranslationY(0f);
+                    pager.setTranslationY(0f);
+                    mTypeBarFolded = true;
+                    mTypeBarFoldAnimator = null;
+                    mTypeBarFoldTarget = null;
+                }
+            });
+        } else {
+            bar.setVisibility(View.VISIBLE);
+            bar.setTranslationY(-foldHeight);
+            pager.setTranslationY(-foldHeight);
+            mTypeBarFoldAnimator.addUpdateListener(a -> {
+                float t = -foldHeight * (1f - (float) a.getAnimatedValue());
+                bar.setTranslationY(t);
+                pager.setTranslationY(t);
+            });
+            mTypeBarFoldAnimator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (animation != mTypeBarFoldAnimator) return;
+                    bar.setTranslationY(0f);
+                    pager.setTranslationY(0f);
+                    mTypeBarFolded = false;
+                    mTypeBarFoldAnimator = null;
+                    mTypeBarFoldTarget = null;
+                }
+            });
+        }
+        mTypeBarFoldAnimator.start();
+    }
+
+    private void cancelTypeBarFoldAnimator() {
+        if (mTypeBarFoldAnimator != null) {
+            ValueAnimator animator = mTypeBarFoldAnimator;
+            mTypeBarFoldAnimator = null;
+            mTypeBarFoldTarget = null;
+            animator.cancel();
+        }
+    }
+
+    /** 取消分类栏折叠动画并恢复展开态（位移清零、可见性恢复、标记复位）。 */
+    private void resetTypeBarFold() {
+        cancelTypeBarFoldAnimator();
+        if (mBinding == null) return;
+        mBinding.typeBar.setTranslationY(0f);
+        mBinding.pager.setTranslationY(0f);
+        if (mTypeBarFolded) mBinding.typeBar.setVisibility(View.VISIBLE);
+        mTypeBarFolded = false;
+        mTypeBarFoldDownAccum = 0;
+        mTypeBarFoldUpAccum = 0;
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && mTypeBarFolded) animateTypeBarFold(false);
     }
 
     private Site getHome() {
@@ -233,6 +371,7 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
         mBinding.toolbar.post(this::setSearchLongClick);
         mBinding.appBar.addOnOffsetChangedListener((appBarLayout, verticalOffset) -> {
             int range = appBarLayout.getTotalScrollRange();
+            mAppBarCollapsed = range > 0 && verticalOffset == -range;
             if (range <= 0) return;
             float factor = Math.abs(verticalOffset * 1f / range);
             int padding = (int) (ResUtil.dp2px(12) * factor);
@@ -245,6 +384,7 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
                 mBinding.type.smoothScrollToPosition(position);
                 mAdapter.setSelected(position);
                 setFabVisible(position);
+                if (mTypeBarFolded) animateTypeBarFold(false);
             }
         });
     }
@@ -535,6 +675,7 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
 
     private void setAdapter(Result result) {
         if (mWeb != null && mWeb.isVisible()) return;
+        resetTypeBarFold();
         mAdapter.addAll(mResult = result);
         setBanner(result.getList());
         refreshContinue();
