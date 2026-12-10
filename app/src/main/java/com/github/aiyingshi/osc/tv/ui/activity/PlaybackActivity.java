@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
 import android.view.SurfaceView;
@@ -38,6 +39,8 @@ import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
 import com.github.aiyingshi.osc.tv.R;
+import com.github.aiyingshi.osc.tv.App;
+import com.github.aiyingshi.osc.tv.ui.helper.SeekProgressState;
 import com.github.aiyingshi.osc.tv.bean.History;
 import com.github.aiyingshi.osc.tv.bean.Result;
 import com.github.aiyingshi.osc.tv.bean.Sub;
@@ -476,7 +479,81 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     protected void onFirstFrameRendered() {
     }
 
+    private final SeekProgressState seekProgress =
+            new SeekProgressState();
+    private MediaController seekProgressController;
+    private long seekProgressRequest;
+    private Runnable seekProgressShow;
+
     protected void onSeekStarted() {
+        cancelSeekProgress();
+        if (mController == null || !isOwner()) return;
+        seekProgressController = mController;
+        long request = seekProgressRequest = seekProgress.begin(SystemClock.elapsedRealtime(),
+                mController.getPlaybackState() == Player.STATE_BUFFERING);
+        MediaController controller = mController;
+        seekProgressShow = () -> {
+            if (request != seekProgressRequest || controller != mController) return;
+            if (!isOwner() || isFinishing() || isDestroyed()) {
+                cancelSeekProgress();
+                return;
+            }
+            reconcileSeekProgress();
+            if (seekProgress.shouldShow(request, SystemClock.elapsedRealtime())) {
+                onSeekProgressVisibilityChanged(true);
+            }
+        };
+        App.post(seekProgressShow,
+                SeekProgressState.SHOW_DELAY_MS);
+    }
+
+    private void onSeekDispatched() {
+        if (!seekProgress.isPending()) return;
+        if (mController == seekProgressController && mController.getPlaybackState() == Player.STATE_BUFFERING) {
+            reconcileSeekProgress();
+        } else {
+            // Same-position, unavailable or rejected seeks need not publish a BUFFERING mask.
+            cancelSeekProgress();
+            if (mController != null && mController.getPlaybackState() == Player.STATE_READY) {
+                onSeekProgressVisibilityChanged(false);
+            }
+        }
+    }
+
+    protected void onSeekProgressVisibilityChanged(boolean visible) {
+    }
+
+    protected final boolean canHideSeekProgress() {
+        return !seekProgress.isPending();
+    }
+
+    protected final boolean canShowSeekProgress() {
+        return !seekProgress.isPending()
+                || seekProgress.shouldShow(seekProgressRequest, SystemClock.elapsedRealtime());
+    }
+
+    protected final void cancelSeekProgress() {
+        seekProgress.cancel();
+        seekProgressRequest++;
+        if (seekProgressShow != null) App.removeCallbacks(seekProgressShow);
+        seekProgressShow = null;
+        seekProgressController = null;
+    }
+
+    private void reconcileSeekProgress() {
+        if (!seekProgress.isPending() || seekProgressController != mController || !isOwner()) return;
+        // Use the command controller, whose masking barrier waits for pending seek acknowledgments.
+        int state = mController.getPlaybackState();
+        if (seekProgress.update(seekProgressRequest, state == Player.STATE_BUFFERING,
+                state == Player.STATE_READY, state == Player.STATE_IDLE || state == Player.STATE_ENDED)) {
+            if (seekProgressShow != null) App.removeCallbacks(seekProgressShow);
+            onSeekProgressVisibilityChanged(false);
+        }
+    }
+
+    @Override
+    public void onMediaItemTransition(MediaItem mediaItem, int reason) {
+        cancelSeekProgress();
     }
 
     protected void showResizeModeDialog(int currentMode, IntConsumer action) {
@@ -600,6 +677,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         long durationMs = player().getDuration();
         boolean seekToEnd = durationMs > 0 && targetMs >= durationMs;
         mController.seekTo(seekToEnd ? durationMs : targetMs);
+        onSeekDispatched();
         if (!seekToEnd) mController.play();
         return seekToEnd;
     }
@@ -744,7 +822,10 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         try {
             mController = mControllerFuture.get();
             getSeekView().setPlayer(mController);
-            getSeekView().setSeekListener(this::onSeekStarted);
+            getSeekView().setSeekListener(new CustomSeekView.SeekListener() {
+                @Override public void onSeekStarted() { PlaybackActivity.this.onSeekStarted(); }
+                @Override public void onSeekDispatched() { PlaybackActivity.this.onSeekDispatched(); }
+            });
             getSeekView().setDurationFallback(this::getDurationFallbackMs);
             onControllerReady(mController);
             mController.addListener(this);
@@ -778,6 +859,10 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     }
 
     private void onPlaybackBindingReplaced() {
+        if (seekProgress.isPending()) {
+            cancelSeekProgress();
+            onSeekProgressVisibilityChanged(false);
+        }
         if (!closeOnNewPlaybackBinding()) return;
         detach();
         finish();
@@ -1038,6 +1123,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     }
 
     private void releaseController() {
+        cancelSeekProgress();
         getSeekView().setPlayer(null);
         if (mController != null) mController.removeListener(this);
         if (mControllerFuture != null) MediaController.releaseFuture(mControllerFuture);
@@ -1253,6 +1339,7 @@ public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
         syncKeepScreenOn();
         if (!isOwner()) return;
         syncShutter();
+        reconcileSeekProgress();
         onStateChanged(state);
     }
 
@@ -1428,6 +1515,7 @@ public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
 
     @Override
     protected void onStop() {
+        cancelSeekProgress();
         if (mService != null) {
             mService.setPlaybackForeground(false);
             if (isOwner()) player().setDanmakuForeground(false);
@@ -1446,6 +1534,7 @@ public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
 
     @Override
     protected void onDestroy() {
+        cancelSeekProgress();
         surfaceDiagnostics.unbind();
         detachAssSurface();
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "activity destroy beforeRelease %s", lifecycleState());
