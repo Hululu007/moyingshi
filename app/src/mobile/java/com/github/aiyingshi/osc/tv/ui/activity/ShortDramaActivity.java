@@ -951,6 +951,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         if (barHeight <= 0) barHeight = mChannelBarHeight;
         if (barHeight <= 0) return;
         mChannelBarHeight = barHeight;
+        final int foldHeight = barHeight;
         cancelChannelFoldAnimator();
         mChannelFoldTarget = fold;
         final View bar = mBinding.channelBar;
@@ -960,7 +961,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         mChannelFoldAnimator.setInterpolator(new DecelerateInterpolator());
         if (fold) {
             mChannelFoldAnimator.addUpdateListener(a -> {
-                float t = -barHeight * (float) a.getAnimatedValue();
+                float t = -foldHeight * (float) a.getAnimatedValue();
                 bar.setTranslationY(t);
                 grid.setTranslationY(t);
             });
@@ -978,10 +979,10 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
             });
         } else {
             bar.setVisibility(View.VISIBLE);
-            bar.setTranslationY(-barHeight);
-            grid.setTranslationY(-barHeight);
+            bar.setTranslationY(-foldHeight);
+            grid.setTranslationY(-foldHeight);
             mChannelFoldAnimator.addUpdateListener(a -> {
-                float t = -barHeight * (1f - (float) a.getAnimatedValue());
+                float t = -foldHeight * (1f - (float) a.getAnimatedValue());
                 bar.setTranslationY(t);
                 grid.setTranslationY(t);
             });
