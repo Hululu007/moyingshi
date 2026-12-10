@@ -112,6 +112,12 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     private boolean navBarShown = true;
     /** applyBottomBar 上次的玻璃形态；形态切换时立即切视图，不做滑动。 */
     private boolean navBarGlass;
+    /** 底栏 220ms 滑入/滑出动画进行中：进行中时 applyBottomBar 的“逻辑态未变”分支不得
+     * 打断它——中途 cancel + translationY(0) + 置可见性会把滑动拦腰截断成瞬间显隐，
+     * 看起来就是“没有动画”。 */
+    private boolean navBarAnimating;
+    /** 收纳小圆钮当前是否显示（与底栏滚动折叠态同步）。 */
+    private boolean navFoldBtnShown;
     /** 上次刷新底栏时底栏实验室开关的值，回首页时变了就重刷底栏。 */
     private boolean lastLabNav = true;
 
@@ -144,6 +150,9 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         mBinding.navigation.setOnItemSelectedListener(this);
         setNavigation();
         setupGlassNav();
+        // 收纳小圆钮：底栏被滚动折叠收起时才出现，点它把底栏滑回来（setNavigationVisible(true)
+        // 会清掉滚动折叠态并恢复显示；上滑、切标签同样会回来，小圆钮由 applyBottomBar 同步收起）。
+        mBinding.navFoldBtn.setOnClickListener(v -> setNavigationVisible(true));
         PermissionUtil.requestFile(this, allGranted -> PermissionUtil.requestNotify(this));
         FollowingScheduler.ensurePeriodic(this);
         FollowingScheduler.enqueueDueNow(this);
@@ -423,6 +432,9 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         boolean glass = Setting.isLiquidGlass();
         boolean chromeHides = glass && isWebHomeChromeActive() && !WebHomeChrome.NORMAL.equals(getWebHomeChromeMode());
         boolean show = navShown && !navScrollHidden && !chromeHides;
+        // 收纳小圆钮只在“被滚动折叠收起”时出现：沉浸式网页（chromeHides）或底栏被导航逻辑
+        // 隐藏时不出现，否则点它也滑不回底栏，会误导。
+        boolean folded = navShown && navScrollHidden && !chromeHides;
         View active = glass ? mBinding.glassNav : mBinding.navigation;
         View inactive = glass ? mBinding.navigation : mBinding.glassNav;
         RelativeLayout.LayoutParams params = (RelativeLayout.LayoutParams) mBinding.container.getLayoutParams();
@@ -436,18 +448,22 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             active.setTranslationY(0);
             active.setVisibility(show ? View.VISIBLE : View.GONE);
             applyContainerAbove(params, show, glass);
+            syncFoldButton(folded);
             finishApplyBottomBar(params);
             return;
         }
         if (show == navBarShown) {
             // 逻辑态未变：保证实际可见性与逻辑一致（如动画中途被打断、或初次布局）。
+            // 但 220ms 滑入/滑出动画进行中时不碰它——中途 cancel + translationY(0) + 置可见性
+            // 会把滑动拦腰截断成瞬间显隐，这就是之前“没有动画”的样子。
             inactive.setVisibility(View.GONE);
-            if (active.getVisibility() != (show ? View.VISIBLE : View.GONE) || active.getTranslationY() != 0) {
+            if (!navBarAnimating && (active.getVisibility() != (show ? View.VISIBLE : View.GONE) || active.getTranslationY() != 0)) {
                 cancelNavBarAnimations();
                 active.setTranslationY(0);
                 active.setVisibility(show ? View.VISIBLE : View.GONE);
             }
             applyContainerAbove(params, show, glass);
+            syncFoldButton(folded);
             finishApplyBottomBar(params);
             return;
         }
@@ -461,16 +477,22 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             mBinding.container.setLayoutParams(params);
             active.setVisibility(View.VISIBLE);
             active.setTranslationY(getNavBarHeight(active, glass));
+            navBarAnimating = true;
             active.animate().translationY(0).setDuration(220).setInterpolator(new DecelerateInterpolator())
-                    .withEndAction(() -> active.setTranslationY(0)).start();
+                    .withEndAction(() -> {
+                        navBarAnimating = false;
+                        active.setTranslationY(0);
+                    }).start();
             finishApplyBottomBar(params);
         } else {
             // 收起：220ms 滑到底后再置 GONE 并去掉 ABOVE 规则（内容随即占满）。
             // 注意：动画落定前不触发 insets pass——WebHomeChromeController.applyLayout()
             // 会按逻辑态把普通底栏直接置 GONE，动画会被拦腰截断；落定后再补一次。
             cancelNavBarAnimations();
+            navBarAnimating = true;
             active.animate().translationY(getNavBarHeight(active, glass)).setDuration(220).setInterpolator(new AccelerateInterpolator())
                     .withEndAction(() -> {
+                        navBarAnimating = false;
                         if (navBarShown || mBinding == null) return;
                         active.setVisibility(View.GONE);
                         active.setTranslationY(0);
@@ -480,6 +502,28 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
                         mBinding.getRoot().requestApplyInsets();
                     }).start();
             syncGlassState();
+        }
+        syncFoldButton(folded);
+    }
+
+    /** 收纳小圆钮与底栏滚动折叠态同步：折叠收起时淡入+放大出现，底栏回来时淡出+缩小消失。 */
+    private void syncFoldButton(boolean folded) {
+        if (mBinding == null) return;
+        if (folded == navFoldBtnShown) return;
+        navFoldBtnShown = folded;
+        View btn = mBinding.navFoldBtn;
+        btn.animate().cancel();
+        if (folded) {
+            btn.setVisibility(View.VISIBLE);
+            btn.setAlpha(0f);
+            btn.setScaleX(0.6f);
+            btn.setScaleY(0.6f);
+            btn.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
+        } else {
+            btn.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(180).setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> {
+                        if (!navFoldBtnShown && mBinding != null) mBinding.navFoldBtn.setVisibility(View.GONE);
+                    }).start();
         }
     }
 
@@ -498,6 +542,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     }
 
     private void cancelNavBarAnimations() {
+        navBarAnimating = false;
         mBinding.navigation.animate().cancel();
         mBinding.glassNav.animate().cancel();
     }

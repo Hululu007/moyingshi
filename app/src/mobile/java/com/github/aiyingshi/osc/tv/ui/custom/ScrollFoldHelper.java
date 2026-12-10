@@ -51,16 +51,30 @@ public final class ScrollFoldHelper {
     private ScrollFoldHelper() {
     }
 
-    /** 给滚动视图挂唯一的滚动监听：底栏转发 + 回顶按钮 + 大标题折叠进度。 */
+    /** 给滚动视图挂唯一的滚动监听：底栏转发 + 回顶按钮 + 大标题折叠进度。
+     * 注意：滚动视图是 NestedScrollView 时用它自己的 typed 监听
+     *（NestedScrollView.OnScrollChangeListener）——它的 onScrollChanged 直接通知
+     * 自己的监听，不依赖 View 监听字段的中转；RecyclerView / WebView 等非
+     * NestedScrollView 仍走 View 的监听。两种监听语义相同（同一组 scrollY 值），
+     * 所以折叠进度、回顶、底栏转发的行为不变，只是分发路径更直接。 */
     public static void bind(@NonNull Fragment fragment, @NonNull View scrollable, @NonNull Config config) {
-        scrollable.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-            if (!fragment.isVisible()) return;
-            applyState(fragment, config, scrollY, scrollY - oldScrollY);
-        });
+        if (scrollable instanceof NestedScrollView) {
+            ((NestedScrollView) scrollable).setOnScrollChangeListener(
+                    (NestedScrollView.OnScrollChangeListener) (v, scrollX, scrollY, oldScrollX, oldScrollY) ->
+                            handleScroll(fragment, config, scrollY, oldScrollY));
+        } else {
+            scrollable.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
+                    handleScroll(fragment, config, scrollY, oldScrollY));
+        }
         if (config.backTopBtn != null) {
             config.backTopBtn.setOnClickListener(v -> smoothScrollToTop(scrollable));
             config.backTopBtn.setVisibility(View.GONE);
         }
+    }
+
+    private static void handleScroll(@NonNull Fragment fragment, @NonNull Config config, int scrollY, int oldScrollY) {
+        if (!fragment.isVisible()) return;
+        applyState(fragment, config, scrollY, scrollY - oldScrollY);
     }
 
     private static void applyState(@NonNull Fragment fragment, @NonNull Config config, int scrollY, int dy) {

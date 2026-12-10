@@ -1164,6 +1164,7 @@
     <string name="backup_fail">Backup failed</string>
     <string name="backup_permission_denied">Storage permission is required to back up or restore data</string>
     <string name="back_to_top">Back to top</string>
+    <string name="nav_fold_show">Show bottom bar</string>
 
     <!-- Device Sync -->
     <string name="device_select">Select devices</string>
