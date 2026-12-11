@@ -7,6 +7,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -110,6 +111,14 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
     private Result mResult;
     private String mChromeMode = WebHomeChrome.NORMAL;
     private int mHomeWebTopMargin;
+    /** 回到顶部 FAB（#top）是否处于底栏折叠上移态：折叠时挪到收纳小圆钮正上方同一列，底栏回来时回原位。 */
+    private boolean topFabFolded;
+    /** 回到顶部 FAB 的上移位移动画进行中。 */
+    private boolean topFabAnimating;
+    /** 回到顶部 FAB 上次布局时的底边（父坐标，不含位移）：变了才重算位置，避免无效校正。 */
+    private int topFabLastLaidOutBottom = -1;
+    /** 回到顶部 FAB 的布局监听：容器底边一变先按“视觉位置不变”补位移，再按当前折叠态接管（见 initView）。 */
+    private View.OnLayoutChangeListener topFabLayoutListener;
     private Device pendingApkDevice;
 
     // 首页轮播横幅（B1）：自动轮播，4 秒一页；用户拖动时暂停。
@@ -197,6 +206,34 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
         setLogo();
         updateToolbarMenu();
         setGlassSurfaces();
+        // 回到顶部 FAB 的折叠上移：容器底边一变（收起落定、玻璃边距变）先按“视觉位置不变”补位移，
+        // 再按当前折叠态接管——否则收起/展开瞬间容器伸缩会把 #top 的视觉位置拽跳 56~88dp。
+        topFabLayoutListener = (v, l, t, r, b, ol, ot, orr, ob) -> {
+            if (getView() == null || mBinding == null) return;
+            if (b == topFabLastLaidOutBottom) return;
+            float oldVisualBottom = topFabLastLaidOutBottom == -1 ? -1 : topFabLastLaidOutBottom + mBinding.top.getTranslationY();
+            topFabLastLaidOutBottom = b;
+            if (oldVisualBottom < 0) {
+                // 首次布局：没有旧位置可保，折叠态直接钉到目标位置。
+                if (topFabFolded) mBinding.top.setTranslationY(calcTopFabFoldedTranslationY(mBinding.top));
+                return;
+            }
+            // 进行中的位移动画先取消（它的结束动作会把位移先置到旧目标值，下面再按新布局重算，都在同一帧内，不闪）。
+            mBinding.top.animate().cancel();
+            topFabAnimating = false;
+            if (topFabFolded) {
+                mBinding.top.setTranslationY(calcTopFabFoldedTranslationY(mBinding.top));
+            } else {
+                // 展开：视觉位置不动（保住旧底边），再从保位后的值滑回原位。
+                mBinding.top.setTranslationY(oldVisualBottom - b);
+                syncTopFabPosition(true);
+            }
+        };
+        mBinding.top.addOnLayoutChangeListener(topFabLayoutListener);
+        topFabFolded = false;
+        topFabAnimating = false;
+        topFabLastLaidOutBottom = -1;
+        if (getActivity() instanceof HomeActivity) setTopFabFolded(((HomeActivity) getActivity()).isNavFolded());
     }
 
     /** 首页玻璃面：3 个 FAB 用半透明底（与设置卡片同一套玻璃）。首页内容是滚动的海报/列表，
@@ -575,6 +612,54 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
         else if (mBinding.link.getVisibility() == View.INVISIBLE) mBinding.link.show();
     }
 
+    /**
+     * 底栏折叠态同步到回到顶部 FAB（#top）：折叠时挪到收纳小圆钮正上方同一列（底边在窗口底边往上 84dp 处：
+     * 16dp 底边距 + 56dp 小圆钮高 + 12dp 间距），底栏回来时回原位。位置用运行时实测算，不写死边距——
+     * #top 锚在 pager 底部，pager 底边在玻璃/普通两态、收起/展开时都不一样，写死一个 margin 在另一态一定错位。
+     * 由 HomeActivity.syncFoldButton() 在折叠态变化时调；视图重建时 initView() 里按宿主当前态补一次。
+     * 收起/展开瞬间容器伸缩（ABOVE 挂卸、玻璃边距变）会改 #top 的布局底边，initView() 里的布局监听在同一帧内
+     * 按“视觉位置不变”补位移；这里的 180ms 动画只负责平滑，不负责扛布局跳变。
+     */
+    public void setTopFabFolded(boolean folded) {
+        if (getView() == null || topFabFolded == folded) return;
+        topFabFolded = folded;
+        syncTopFabPosition(true);
+    }
+
+    private void syncTopFabPosition(boolean animate) {
+        if (getView() == null || mBinding == null) return;
+        View top = mBinding.top;
+        // 没布局好（高度 0）时先清位移，等布局回调再算。
+        if (top.getHeight() == 0) {
+            top.setTranslationY(0);
+            return;
+        }
+        float target = topFabFolded ? calcTopFabFoldedTranslationY(top) : 0f;
+        top.animate().cancel();
+        if (!animate || target == top.getTranslationY()) {
+            topFabAnimating = false;
+            top.setTranslationY(target);
+            return;
+        }
+        topFabAnimating = true;
+        top.animate().translationY(target).setDuration(180).setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> {
+                    topFabAnimating = false;
+                    // 动画尾再按实测校一次（布局可能在动画中途变过）。
+                    if (getView() != null) syncTopFabPosition(false);
+                }).start();
+    }
+
+    /** 折叠时回到顶部 FAB 的目标位移：底边要落在窗口底边往上 84dp 处，与收纳小圆钮同列。 */
+    private float calcTopFabFoldedTranslationY(View top) {
+        if (getActivity() == null) return 0f;
+        float targetBottom = getActivity().getWindow().getDecorView().getHeight() - ResUtil.dp2px(84);
+        int[] topLoc = new int[2];
+        top.getLocationOnScreen(topLoc);
+        float laidOutBottom = topLoc[1] + top.getHeight() - top.getTranslationY();
+        return targetBottom - laidOutBottom;
+    }
+
     private boolean onLink(View view) {
         LinkDialog.show(this);
         return true;
@@ -950,6 +1035,11 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
 
     @Override
     public void onDestroyView() {
+        if (topFabLayoutListener != null && mBinding != null) mBinding.top.removeOnLayoutChangeListener(topFabLayoutListener);
+        topFabLayoutListener = null;
+        topFabFolded = false;
+        topFabAnimating = false;
+        topFabLastLaidOutBottom = -1;
         stopBannerAutoScroll();
         if (mWidgetManager != null) mWidgetManager.destroy();
         requestNormalChrome();

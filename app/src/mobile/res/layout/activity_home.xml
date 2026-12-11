@@ -30,16 +30,16 @@
 
     <!-- 底栏收纳后的小圆钮：底栏被滚动折叠收起时出现在右下角，点它把底栏滑回来。
          没有它时底栏只是消失，用户没有可点的收起态，示例里这就是右下角的首页圆钮。
-         右边距 84dp：首页下滑时右下角还会出回到顶部 FAB（56dp、右边距 16dp），
-         小圆钮放它左边 12dp，两个圆钮并排，正好是示例里专辑圆钮+首页圆钮的样子；
-         设置页没有右下角 FAB，小圆钮就单独在 84dp 处，不重叠即可。 -->
+         折叠时右下角只留这一个圆钮：右边距 16dp 贴角；回到顶部 FAB（#top，在
+         VodFragment 里）折叠时挪到它正上方同一列、间隔 12dp，不并排、不斜着。
+         图标跟当前页面走（首页房子、设置页齿轮），见 HomeActivity.updateFoldButtonIcon()。 -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/navFoldBtn"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
         android:layout_alignParentEnd="true"
-        android:layout_marginEnd="84dp"
+        android:layout_marginEnd="16dp"
         android:layout_marginBottom="16dp"
         android:contentDescription="@string/nav_fold_show"
         android:visibility="gone"

@@ -118,6 +118,10 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     private boolean navBarAnimating;
     /** 收纳小圆钮当前是否显示（与底栏滚动折叠态同步）。 */
     private boolean navFoldBtnShown;
+    /** 底栏滚动折叠态的最新值（供 VodFragment 的回到顶部 FAB 取用，见 isNavFolded）。 */
+    private boolean navFolded;
+    /** 收纳小圆钮上次用的图标资源（换页时才换图，避免重复 setImageResource）。 */
+    private int lastFoldButtonIconRes;
     /** 上次刷新底栏时底栏实验室开关的值，回首页时变了就重刷底栏。 */
     private boolean lastLabNav = true;
 
@@ -361,6 +365,11 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         return navShown && !navScrollHidden;
     }
 
+    /** 底栏是否正处于滚动折叠收起态（供 VodFragment：回到顶部 FAB 折叠时挪到小圆钮正上方，回来时回原位）。 */
+    public boolean isNavFolded() {
+        return navFolded;
+    }
+
     /**
      * 首页内容竖向滚动回调（滚动源见 VodFragment/TypeFragment：当前可见页的列表与 WebView）。
      * 上滑累计超 24dp 收起底栏，下滑累计超 12dp 或回到顶部时恢复；小幅抖动不来回闪。
@@ -435,6 +444,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         // 收纳小圆钮只在“被滚动折叠收起”时出现：沉浸式网页（chromeHides）或底栏被导航逻辑
         // 隐藏时不出现，否则点它也滑不回底栏，会误导。
         boolean folded = navShown && navScrollHidden && !chromeHides;
+        navFolded = folded;
         View active = glass ? mBinding.glassNav : mBinding.navigation;
         View inactive = glass ? mBinding.navigation : mBinding.glassNav;
         RelativeLayout.LayoutParams params = (RelativeLayout.LayoutParams) mBinding.container.getLayoutParams();
@@ -506,11 +516,30 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         syncFoldButton(folded);
     }
 
+    /**
+     * 收纳小圆钮图标跟当前页面走：首页是房子、设置页是齿轮（底栏该标签本身的 drawable）。
+     * HomeActivity 只承载点播与设置两个 fragment 页（直播/短剧/追更/实验室是独立 Activity），
+     * 选中项只会是 vod/setting；切标签时 changeFragment() 与 syncNavigationSelection() 里再调一次，图标跟着换。
+     */
+    private void updateFoldButtonIcon() {
+        if (mBinding == null) return;
+        int iconRes = mBinding.navigation.getSelectedItemId() == R.id.setting ? R.drawable.ic_nav_setting : R.drawable.ic_setting_home;
+        if (iconRes == lastFoldButtonIconRes) return;
+        lastFoldButtonIconRes = iconRes;
+        mBinding.navFoldBtn.setImageResource(iconRes);
+    }
+
     /** 收纳小圆钮与底栏滚动折叠态同步：折叠收起时淡入+放大出现，底栏回来时淡出+缩小消失。 */
     private void syncFoldButton(boolean folded) {
         if (mBinding == null) return;
         if (folded == navFoldBtnShown) return;
         navFoldBtnShown = folded;
+        if (folded) updateFoldButtonIcon();
+        // 回到顶部 FAB（VodFragment 的 #top）跟折叠态走：折叠时挪到小圆钮正上方同一列，底栏回来时回原位。
+        if (mManager != null) {
+            VodFragment fragment = (VodFragment) mManager.getFragment(0);
+            if (fragment != null) fragment.setTopFabFolded(folded);
+        }
         View btn = mBinding.navFoldBtn;
         btn.animate().cancel();
         if (folded) {
@@ -671,6 +700,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         mBinding.navigation.setOnItemSelectedListener(null);
         mBinding.navigation.setSelectedItemId(itemId);
         mBinding.navigation.setOnItemSelectedListener(this);
+        updateFoldButtonIcon();
         syncGlassState();
     }
 
@@ -679,6 +709,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         boolean changed = mManager.change(position);
         if (changed) {
             currentPosition = position;
+            updateFoldButtonIcon();
             // 设置页（1 主设置 + 2-10 子页/搜索）开壁纸模糊（设置半径，默认 10dp），
             // 首页（0）改轻微 3dp 柔化壁纸背景；只在一切换处挂一次，全部设置屏都覆盖。
             if (position >= 1) ThemeController.applyWallpaperBlur(this);
