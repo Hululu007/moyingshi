@@ -489,7 +489,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
                 resetNavBarTransform(active);
                 active.setVisibility(show ? View.VISIBLE : View.GONE);
             } else if (active.getVisibility() != (show ? View.VISIBLE : View.GONE)
-                    || active.getTranslationY() != 0 || active.getScaleX() != 1f || active.getAlpha() != 1f)) {
+                    || active.getTranslationY() != 0 || active.getScaleX() != 1f || active.getAlpha() != 1f) {
                 cancelNavBarAnimations();
                 resetNavBarTransform(active);
                 active.setVisibility(show ? View.VISIBLE : View.GONE);
