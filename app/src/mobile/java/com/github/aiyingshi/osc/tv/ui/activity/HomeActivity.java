@@ -1,5 +1,8 @@
 package com.github.aiyingshi.osc.tv.ui.activity;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.PendingIntent;
 import android.app.SearchManager;
 import android.content.Intent;
@@ -112,10 +115,16 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     private boolean navBarShown = true;
     /** applyBottomBar 上次的玻璃形态；形态切换时立即切视图，不做滑动。 */
     private boolean navBarGlass;
-    /** 底栏 220ms 滑入/滑出动画进行中：进行中时 applyBottomBar 的“逻辑态未变”分支不得
-     * 打断它——中途 cancel + translationY(0) + 置可见性会把滑动拦腰截断成瞬间显隐，
+    /** 底栏收纳/展开动画进行中：进行中时 applyBottomBar 的“逻辑态未变”分支不得
+     * 打断它——中途 cancel + 复位变换 + 置可见性会把动画拦腰截断成瞬间显隐，
      * 看起来就是“没有动画”。 */
     private boolean navBarAnimating;
+    /** 底栏横向收纳进度：0=整条展开，1=已收缩进右下角小圆钮（示例那种原地收缩，
+     * 不是整条往下滑出屏幕）。中途反向时从当前进度接着走，不跳。 */
+    private float navStowProgress;
+    /** 正在跑的横向收纳/展开动画；cancel 时先把字段置空再 cancel，
+     * 免得 cancel 触发的 onAnimationEnd 把落定逻辑误跑一遍。 */
+    private ValueAnimator navStowAnimator;
     /** 收纳小圆钮当前是否显示（与底栏滚动折叠态同步）。 */
     private boolean navFoldBtnShown;
     /** 底栏滚动折叠态的最新值（供 VodFragment 的回到顶部 FAB 取用，见 isNavFolded）。 */
@@ -449,40 +458,63 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         View inactive = glass ? mBinding.navigation : mBinding.glassNav;
         RelativeLayout.LayoutParams params = (RelativeLayout.LayoutParams) mBinding.container.getLayoutParams();
         if (glass != navBarGlass) {
-            // 玻璃开/关切换：立即切视图，不做滑动（形态变了，滑的参照也没了）。
+            // 玻璃开/关切换：立即切视图，不做动画（形态变了，动画的参照也没了）。
             cancelNavBarAnimations();
             navBarGlass = glass;
             navBarShown = show;
+            navStowProgress = folded ? 1f : 0f;
             inactive.setVisibility(View.GONE);
-            inactive.setTranslationY(0);
-            active.setTranslationY(0);
+            resetNavBarTransform(inactive);
+            resetNavBarTransform(active);
             active.setVisibility(show ? View.VISIBLE : View.GONE);
             applyContainerAbove(params, show, glass);
-            syncFoldButton(folded);
+            syncFoldButton(folded, true);
             finishApplyBottomBar(params);
             return;
         }
         if (show == navBarShown) {
             // 逻辑态未变：保证实际可见性与逻辑一致（如动画中途被打断、或初次布局）。
-            // 但 220ms 滑入/滑出动画进行中时不碰它——中途 cancel + translationY(0) + 置可见性
-            // 会把滑动拦腰截断成瞬间显隐，这就是之前“没有动画”的样子。
+            // 但收纳/展开动画进行中时不碰它——中途 cancel + 复位变换 + 置可见性
+            // 会把动画拦腰截断成瞬间显隐，这就是之前“没有动画”的样子。
             inactive.setVisibility(View.GONE);
-            if (!navBarAnimating && (active.getVisibility() != (show ? View.VISIBLE : View.GONE) || active.getTranslationY() != 0)) {
+            if (navBarAnimating && folded == navFoldBtnShown) {
+                // 动画进行中重入：不碰容器 ABOVE、不触发 insets pass，否则容器伸缩 +
+                // WebHomeChromeController.applyLayout() 会把动画拦腰截断；落定时会补。
+                return;
+            }
+            if (navBarAnimating) {
+                // 动画中途折叠态被沉浸式网页进出改掉：取消动画、直接落定到逻辑态。
                 cancelNavBarAnimations();
-                active.setTranslationY(0);
+                navStowProgress = folded ? 1f : 0f;
+                resetNavBarTransform(active);
+                active.setVisibility(show ? View.VISIBLE : View.GONE);
+            } else if (active.getVisibility() != (show ? View.VISIBLE : View.GONE)
+                    || active.getTranslationY() != 0 || active.getScaleX() != 1f || active.getAlpha() != 1f)) {
+                cancelNavBarAnimations();
+                resetNavBarTransform(active);
                 active.setVisibility(show ? View.VISIBLE : View.GONE);
             }
             applyContainerAbove(params, show, glass);
-            syncFoldButton(folded);
+            syncFoldButton(folded, true);
             finishApplyBottomBar(params);
             return;
         }
         navBarShown = show;
         inactive.setVisibility(View.GONE);
-        inactive.setTranslationY(0);
-        if (show) {
-            // 出现：先恢复 VISIBLE + ABOVE 规则，再从位移滑回 0。
+        resetNavBarTransform(inactive);
+        if (show && navStowProgress > 0f) {
+            // 从收纳态展开：小圆钮横向展开回整条底栏（示例的逆过程），不是从屏下滑上来。
+            // 先恢复 VISIBLE + ABOVE 规则，再把收纳进度从当前值走回 0。
             cancelNavBarAnimations();
+            applyContainerAbove(params, true, glass);
+            mBinding.container.setLayoutParams(params);
+            active.setVisibility(View.VISIBLE);
+            startNavStowAnimation(active, glass, 0f);
+            finishApplyBottomBar(params);
+        } else if (show) {
+            // 出现（沉浸式网页/导航逻辑隐藏后回来）：先恢复 VISIBLE + ABOVE 规则，再从位移滑回 0。
+            cancelNavBarAnimations();
+            resetNavBarTransform(active);
             applyContainerAbove(params, true, glass);
             mBinding.container.setLayoutParams(params);
             active.setVisibility(View.VISIBLE);
@@ -494,11 +526,20 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
                         active.setTranslationY(0);
                     }).start();
             finishApplyBottomBar(params);
-        } else {
-            // 收起：220ms 滑到底后再置 GONE 并去掉 ABOVE 规则（内容随即占满）。
+        } else if (folded) {
+            // 滚动折叠收起：整条底栏横向往右下角收缩、非当前图标随压缩淡出，
+            // 落成右下角小圆钮（示例那种原地收纳），不往下滑出屏幕。
             // 注意：动画落定前不触发 insets pass——WebHomeChromeController.applyLayout()
             // 会按逻辑态把普通底栏直接置 GONE，动画会被拦腰截断；落定后再补一次。
             cancelNavBarAnimations();
+            active.setVisibility(View.VISIBLE);
+            startNavStowAnimation(active, glass, 1f);
+            syncGlassState();
+        } else {
+            // 收起（沉浸式网页/导航逻辑隐藏）：220ms 滑到底后再置 GONE 并去掉 ABOVE 规则（内容随即占满）。
+            cancelNavBarAnimations();
+            resetNavBarTransform(active);
+            navStowProgress = 0f;
             navBarAnimating = true;
             active.animate().translationY(getNavBarHeight(active, glass)).setDuration(220).setInterpolator(new AccelerateInterpolator())
                     .withEndAction(() -> {
@@ -513,7 +554,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
                     }).start();
             syncGlassState();
         }
-        syncFoldButton(folded);
+        syncFoldButton(folded, false);
     }
 
     /**
@@ -529,8 +570,12 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         mBinding.navFoldBtn.setImageResource(iconRes);
     }
 
-    /** 收纳小圆钮与底栏滚动折叠态同步：折叠收起时淡入+放大出现，底栏回来时淡出+缩小消失。 */
-    private void syncFoldButton(boolean folded) {
+    /**
+     * 收纳小圆钮与底栏滚动折叠态同步。instant=true 时直接落定（玻璃形态切换、沉浸式
+     * 网页进出这类没有收纳动画的路径）；instant=false 时小圆钮的显隐由收纳/展开动画
+     * 驱动交叉淡入淡出，这里只同步回到顶部 FAB 与图标。
+     */
+    private void syncFoldButton(boolean folded, boolean instant) {
         if (mBinding == null) return;
         if (folded == navFoldBtnShown) return;
         navFoldBtnShown = folded;
@@ -542,18 +587,129 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         }
         View btn = mBinding.navFoldBtn;
         btn.animate().cancel();
-        if (folded) {
+        if (instant) {
+            btn.setAlpha(1f);
+            btn.setScaleX(1f);
+            btn.setScaleY(1f);
+            btn.setVisibility(folded ? View.VISIBLE : View.GONE);
+        } else if (folded) {
+            // 收纳动画后半程交叉淡入，先挂 VISIBLE 并按当前进度给透明度。
             btn.setVisibility(View.VISIBLE);
-            btn.setAlpha(0f);
-            btn.setScaleX(0.6f);
-            btn.setScaleY(0.6f);
-            btn.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
-        } else {
-            btn.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(180).setInterpolator(new DecelerateInterpolator())
-                    .withEndAction(() -> {
-                        if (!navFoldBtnShown && mBinding != null) mBinding.navFoldBtn.setVisibility(View.GONE);
-                    }).start();
+            applyFoldButtonCrossfade(navStowProgress);
         }
+        // 展开时小圆钮保持 VISIBLE，由动画前半程淡出、落定时置 GONE。
+    }
+
+    /**
+     * 横向收纳/展开动画（示例那种）：整条底栏以右端为轴横向收缩进右下角小圆钮，
+     * 展开是逆过程。260ms、减速收尾；中途反向从当前进度接着走，时长按剩余距离缩。
+     * 只动 scale/translation/alpha，不改布局宽度、不新增逐帧捕获：玻璃栏的 backdrop
+     * 捕获本来就每帧在跑（GlassBackdropCapture 只截底部一条），这里不给它加负担。
+     * 代价是图标随整条一起被横向压缩（示例里图标本身不变形、只是间距收拢），
+     * 靠后半程整条淡出 + 小圆钮交叉淡入遮住最变形的阶段。
+     */
+    private void startNavStowAnimation(View active, boolean glass, float target) {
+        float from = navStowProgress;
+        applyNavStowProgress(active, glass, from);
+        applyFoldButtonCrossfade(from);
+        if (mBinding.navFoldBtn.getVisibility() != View.VISIBLE) mBinding.navFoldBtn.setVisibility(View.VISIBLE);
+        navBarAnimating = true;
+        ValueAnimator animator = ValueAnimator.ofFloat(from, target);
+        animator.setDuration(Math.max(80, Math.round(260 * Math.abs(target - from))));
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            if (mBinding == null) return;
+            navStowProgress = (Float) animation.getAnimatedValue();
+            applyNavStowProgress(active, glass, navStowProgress);
+            applyFoldButtonCrossfade(navStowProgress);
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (animation != navStowAnimator) return;
+                navStowAnimator = null;
+                navBarAnimating = false;
+                navStowProgress = target;
+                if (mBinding == null) return;
+                if (target >= 1f) {
+                    // 收纳落定：底栏置 GONE 并去掉 ABOVE 规则（内容随即占满），再补 insets pass。
+                    if (!navBarShown) {
+                        active.setVisibility(View.GONE);
+                        resetNavBarTransform(active);
+                        RelativeLayout.LayoutParams p = (RelativeLayout.LayoutParams) mBinding.container.getLayoutParams();
+                        applyContainerAbove(p, false, glass);
+                        mBinding.container.setLayoutParams(p);
+                        mBinding.getRoot().requestApplyInsets();
+                    }
+                    applyFoldButtonCrossfade(1f);
+                } else {
+                    resetNavBarTransform(active);
+                    mBinding.navFoldBtn.setVisibility(View.GONE);
+                    mBinding.navFoldBtn.setAlpha(1f);
+                    mBinding.navFoldBtn.setScaleX(1f);
+                    mBinding.navFoldBtn.setScaleY(1f);
+                }
+            }
+        });
+        navStowAnimator = animator;
+        animator.start();
+    }
+
+    /**
+     * 把收纳进度落到正在显示的那条底栏上：以右端为轴横向收缩到小圆钮宽度，
+     * 后半程整条淡出。玻璃胶囊在 88dp 槽内（左右各 24dp 内边距、高 64dp、
+     * 底边距 16dp）；普通底栏满宽 56dp 贴屏底。两种形态的收缩终点都对齐到
+     * 小圆钮（56dp、右边距 16dp、底边距 16dp），交叉淡入时不跳位。
+     */
+    private void applyNavStowProgress(View active, boolean glass, float progress) {
+        int width = active.getWidth() > 0 ? active.getWidth() : mBinding.getRoot().getWidth();
+        int height = active.getHeight() > 0 ? active.getHeight() : ResUtil.dp2px(glass ? 88 : 56);
+        if (width <= 0) return;
+        float btn = ResUtil.dp2px(56);
+        // 小圆钮挂在 alignParentEnd，RTL 时在左下角，收缩轴跟着镜像。
+        boolean rtl = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        float scaleX;
+        float scaleY;
+        if (glass) {
+            float capsuleWidth = Math.max(btn, width - ResUtil.dp2px(48));
+            scaleX = 1f + (btn / capsuleWidth - 1f) * progress;
+            scaleY = 1f + (56f / 64f - 1f) * progress;
+            active.setPivotX(rtl ? ResUtil.dp2px(24) : width - ResUtil.dp2px(24));
+            active.setPivotY(height - ResUtil.dp2px(16));
+            // 胶囊端部在边距 24dp 处，小圆钮端部在 16dp 处，收缩中补上这 8dp 对齐。
+            active.setTranslationX((rtl ? -1 : 1) * ResUtil.dp2px(8) * progress);
+            active.setTranslationY(0f);
+        } else {
+            scaleX = 1f + (btn / width - 1f) * progress;
+            scaleY = 1f;
+            active.setPivotX(rtl ? 0 : width);
+            active.setPivotY(height);
+            active.setTranslationX((rtl ? 1 : -1) * ResUtil.dp2px(16) * progress);
+            active.setTranslationY(-ResUtil.dp2px(16) * progress);
+        }
+        active.setScaleX(scaleX);
+        active.setScaleY(scaleY);
+        active.setAlpha(progress < 0.55f ? 1f : Math.max(0f, 1f - (progress - 0.55f) / 0.45f));
+    }
+
+    /** 小圆钮与底栏交叉淡入淡出：收纳进度过半后小圆钮淡入+放大，展开时反向。 */
+    private void applyFoldButtonCrossfade(float progress) {
+        if (mBinding == null) return;
+        float t = Math.max(0f, Math.min(1f, (progress - 0.55f) / 0.45f));
+        View btn = mBinding.navFoldBtn;
+        btn.setAlpha(t);
+        float scale = 0.8f + 0.2f * t;
+        btn.setScaleX(scale);
+        btn.setScaleY(scale);
+    }
+
+    /** 底栏变换复位（缩放/位移/透明度回初始），形态切换与动画落定时用。 */
+    private void resetNavBarTransform(View bar) {
+        bar.setScaleX(1f);
+        bar.setScaleY(1f);
+        bar.setTranslationX(0f);
+        bar.setTranslationY(0f);
+        bar.setAlpha(1f);
     }
 
     /** 玻璃形态下 container 永远不挂 ABOVE（玻璃栏浮在内容上）；普通形态只在底栏显示时挂。 */
@@ -572,8 +728,14 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
 
     private void cancelNavBarAnimations() {
         navBarAnimating = false;
+        // 先把字段置空再 cancel：cancel 会同步触发 onAnimationEnd，
+        // 监听里靠字段比对认出这不是自然落定，不跑落定逻辑。
+        ValueAnimator animator = navStowAnimator;
+        navStowAnimator = null;
+        if (animator != null) animator.cancel();
         mBinding.navigation.animate().cancel();
         mBinding.glassNav.animate().cancel();
+        mBinding.navFoldBtn.animate().cancel();
     }
 
     private int getNavBarHeight(View bar, boolean glass) {

@@ -618,7 +618,7 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
      * #top 锚在 pager 底部，pager 底边在玻璃/普通两态、收起/展开时都不一样，写死一个 margin 在另一态一定错位。
      * 由 HomeActivity.syncFoldButton() 在折叠态变化时调；视图重建时 initView() 里按宿主当前态补一次。
      * 收起/展开瞬间容器伸缩（ABOVE 挂卸、玻璃边距变）会改 #top 的布局底边，initView() 里的布局监听在同一帧内
-     * 按“视觉位置不变”补位移；这里的 180ms 动画只负责平滑，不负责扛布局跳变。
+     * 按“视觉位置不变”补位移；这里的 260ms 动画只负责平滑（与底栏横向收纳同拍），不负责扛布局跳变。
      */
     public void setTopFabFolded(boolean folded) {
         if (getView() == null || topFabFolded == folded) return;
@@ -642,7 +642,7 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
             return;
         }
         topFabAnimating = true;
-        top.animate().translationY(target).setDuration(180).setInterpolator(new DecelerateInterpolator())
+        top.animate().translationY(target).setDuration(260).setInterpolator(new DecelerateInterpolator())
                 .withEndAction(() -> {
                     topFabAnimating = false;
                     // 动画尾再按实测校一次（布局可能在动画中途变过）。
