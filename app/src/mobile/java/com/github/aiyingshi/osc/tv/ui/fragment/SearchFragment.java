@@ -50,6 +50,7 @@ import com.github.aiyingshi.osc.tv.ui.dialog.SiteDialog;
 import com.github.aiyingshi.osc.tv.utils.AiSearchSuggest;
 import com.github.aiyingshi.osc.tv.utils.Notify;
 import com.github.aiyingshi.osc.tv.utils.ResUtil;
+import com.github.aiyingshi.osc.tv.utils.SearchScopePolicy;
 import com.github.aiyingshi.osc.tv.utils.SearchSuggest;
 import com.github.aiyingshi.osc.tv.utils.Util;
 import com.github.catvod.net.OkHttp;
@@ -153,7 +154,7 @@ public class SearchFragment extends BaseFragment implements MenuProvider, WordAd
 
     @Override
     protected void initView() {
-        mCurrentSite = !TextUtils.isEmpty(getSiteKey()) || isDefaultCurrentSite();
+        mCurrentSite = SearchScopePolicy.shouldDefaultToCurrentSite(getSiteKey(), Setting.isAggregateSearch(), getHome()) || isDefaultCurrentSite();
         mGroup = "";
         setRecyclerView();
         checkKeyword();

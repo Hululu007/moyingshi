@@ -23,7 +23,9 @@ import com.github.aiyingshi.osc.tv.setting.Setting;
 import com.github.aiyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.aiyingshi.osc.tv.ui.activity.AppBrandingActivity;
 import com.github.aiyingshi.osc.tv.ui.base.BaseFragment;
+import com.github.aiyingshi.osc.tv.ui.dialog.AggregateSearchDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.GroupRuleDialog;
+import com.github.aiyingshi.osc.tv.ui.dialog.SiteDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.SpeedSettingDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.SliderNumberDialog;
 import com.github.aiyingshi.osc.tv.utils.Notify;
@@ -63,6 +65,7 @@ public class SettingPersonalFragment extends BaseFragment {
 
     @Override
     protected void initEvent() {
+        mBinding.aggregateSearch.setOnClickListener(this::setAggregateSearch);
         mBinding.searchThread.setOnClickListener(this::setSearchThread);
         mBinding.following.setOnClickListener(this::setFollowing);
         mBinding.autoBackup.setOnClickListener(this::setAutoBackup);
@@ -101,6 +104,7 @@ public class SettingPersonalFragment extends BaseFragment {
     }
 
     private void setText() {
+        mBinding.aggregateSearchText.setText(AggregateSearchDialog.summary(requireContext()));
         mBinding.searchThreadText.setText(String.valueOf(Setting.getSearchThread()));
         mBinding.followingText.setText(getSwitch(FollowingSettings.isEnabled()));
         mBinding.autoBackupText.setText(getSwitch(isAutoBackupEnabled()));
@@ -136,6 +140,10 @@ public class SettingPersonalFragment extends BaseFragment {
 
     private String getSpeedText(float speed) {
         return String.format(Locale.US, "%.2f", speed);
+    }
+
+    private void setAggregateSearch(View view) {
+        AggregateSearchDialog.show(this, () -> SiteDialog.create().search().show(this), this::setText);
     }
 
     private void setSearchThread(View view) {
