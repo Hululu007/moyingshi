@@ -333,7 +333,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
     // syncTheaterGrid 再对一次（有推荐内容就补回默认频道；都没内容
     // 又没加载在途就拉一次默认频道，每次换源最多一次；仍空才显示
     // “暂无内容”），剧场不再无声黑屏。选中态也由 refreshChannels
-    // 显式 setSelected(0) 落定，不只依赖 addAll 的隐式选中。
+    // 显式 setSelected(0) 落定，不只依赖 setItems 的隐式选中。
 
     private void refreshChannels() {
         resetChannelBarFold();
@@ -346,7 +346,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         Result channels = new Result();
         channels.setTypes(new ArrayList<>(channelTypes));
         channels.setList(new ArrayList<>());
-        channelAdapter.addAll(channels);
+        channelAdapter.setItems(channels);
         selectedChannel = 0;
         channelAdapter.setSelected(0);
         mBinding.channelBar.setVisibility(View.VISIBLE);
