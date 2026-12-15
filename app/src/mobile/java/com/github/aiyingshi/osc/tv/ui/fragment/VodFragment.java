@@ -555,6 +555,8 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
     private void onWidgetItemClick(WidgetItem item) {
         if (item == null || item.getTitle() == null || item.getTitle().isEmpty()) return;
         SearchActivity.start(requireActivity(), item.getTitle());
+    }
+
     private void clearPages() {
         for (Fragment child : getChildFragmentManager().getFragments()) {
             if (child instanceof TypeFilterDialog dialog) dialog.dismissAllowingStateLoss();

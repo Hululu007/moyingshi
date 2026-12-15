@@ -89,6 +89,7 @@ import com.github.aiyingshi.osc.tv.player.exo.NextEpisodePreload;
 import com.github.aiyingshi.osc.tv.playback.PlaybackEventCollector;
 import com.github.aiyingshi.osc.tv.playback.HistoryResumePayload;
 import com.github.aiyingshi.osc.tv.playback.SubtitleRestoreCoordinator;
+import com.github.aiyingshi.osc.tv.playback.vod.VodPlaybackController;
 import com.github.aiyingshi.osc.tv.player.IntroSkipKinds;
 import com.github.aiyingshi.osc.tv.player.IntroSkipPlayback;
 import com.github.aiyingshi.osc.tv.player.PlaybackAutoContext;
