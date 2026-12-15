@@ -14,7 +14,8 @@ import com.github.aiyingshi.osc.tv.databinding.FragmentSettingSubtitleBinding;
 import com.github.aiyingshi.osc.tv.module.ModuleDefinition;
 import com.github.aiyingshi.osc.tv.module.ModuleManager;
 import com.github.aiyingshi.osc.tv.setting.Setting;
-import com.github.aiyingshi.osc.tv.subtitle.provider.SubtitleProviderRegistry;
+import com.github.aiyingshi.osc.tv.setting.SubtitleServiceSetting;
+import com.github.aiyingshi.osc.tv.ui.activity.HomeActivity;
 import com.github.aiyingshi.osc.tv.ui.base.BaseFragment;
 import com.github.aiyingshi.osc.tv.ui.dialog.SubtitleSettingsDialog;
 import com.github.aiyingshi.osc.tv.utils.ResUtil;
@@ -47,7 +48,7 @@ public class SettingSubtitleFragment extends BaseFragment {
         subtitleLanguageValues = ResUtil.getStringArray(R.array.select_subtitle_language_value);
         mBinding.subtitleAutoMatchText.setText(getSwitch(Setting.isSubtitleAutoMatchEnabled()));
         mBinding.subtitleLanguageText.setText(getSubtitleLanguageText());
-        mBinding.subtitleAssrtTokenText.setText(getSubtitleSourceText());
+        updateSubtitleServicesText();
         // 实时字幕模块开关关了：AI 翻译开关与目标语言行隐藏（同 SettingAiFragment 的处理）。
         boolean sherpaEnabled = ModuleManager.getInstance(requireContext())
                 .isEnabled(ModuleDefinition.SHERPA.id);
@@ -61,7 +62,7 @@ public class SettingSubtitleFragment extends BaseFragment {
     protected void initEvent() {
         mBinding.subtitleAutoMatch.setOnClickListener(this::setSubtitleAutoMatch);
         mBinding.subtitleLanguage.setOnClickListener(this::onSubtitleLanguage);
-        mBinding.subtitleAssrtToken.setOnClickListener(this::onSubtitleSource);
+        mBinding.subtitleServices.setOnClickListener(view -> { if (getActivity() instanceof HomeActivity home) home.openSubtitleServices(6); });
         mBinding.aiSubtitleTranslate.setOnClickListener(this::setAiSubtitleTranslate);
         mBinding.aiSubtitleTargetLanguage.setOnClickListener(this::onAiSubtitleTargetLanguage);
     }
@@ -85,6 +86,10 @@ public class SettingSubtitleFragment extends BaseFragment {
         return current;
     }
 
+    private void updateSubtitleServicesText() {
+        if (mBinding != null) mBinding.subtitleServicesText.setText(getString(R.string.subtitle_service_summary, SubtitleServiceSetting.getReadyOptions().size()));
+    }
+
     private void setSubtitleAutoMatch(View view) {
         Setting.putSubtitleAutoMatchEnabled(!Setting.isSubtitleAutoMatchEnabled());
         mBinding.subtitleAutoMatchText.setText(getSwitch(Setting.isSubtitleAutoMatchEnabled()));
@@ -97,10 +102,6 @@ public class SettingSubtitleFragment extends BaseFragment {
         });
     }
 
-    private void onSubtitleSource(View view) {
-        SubtitleSettingsDialog.showSourceSummary(requireActivity(), SubtitleProviderRegistry.get().providers(), () -> mBinding.subtitleAssrtTokenText.setText(getSubtitleSourceText()));
-    }
-
     private String getSubtitleLanguageText() {
         int index = getSubtitleLanguageIndex();
         return subtitleLanguageLabels != null && index >= 0 && index < subtitleLanguageLabels.length ? subtitleLanguageLabels[index] : Setting.getSubtitlePreferredLanguage();
@@ -110,10 +111,6 @@ public class SettingSubtitleFragment extends BaseFragment {
         if (subtitleLanguageValues == null) return 0;
         for (int i = 0; i < subtitleLanguageValues.length; i++) if (TextUtils.equals(subtitleLanguageValues[i], Setting.getSubtitlePreferredLanguage())) return i;
         return 0;
-    }
-
-    private String getSubtitleSourceText() {
-        return getString(R.string.player_subtitle_source_count, SubtitleProviderRegistry.get().providerNames().size());
     }
 
     @Override

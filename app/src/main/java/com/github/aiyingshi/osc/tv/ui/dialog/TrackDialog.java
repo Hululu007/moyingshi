@@ -119,7 +119,7 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
     }
 
     private boolean hasSearch() {
-        return !secondarySubtitle && type == C.TRACK_TYPE_TEXT && searchAction != null;
+        return hasChoose();
     }
 
     private boolean hasAi() {
@@ -220,9 +220,8 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
     }
 
     private void onSearch(View view) {
-        if (searchAction == null) return;
         stopRealtimeAi();
-        App.post(searchAction::run, 100);
+        SubtitleSearchDialog.create().player(player).show(requireActivity());
         dismiss();
     }
 

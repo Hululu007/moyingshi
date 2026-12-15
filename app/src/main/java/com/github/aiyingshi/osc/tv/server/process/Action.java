@@ -27,6 +27,7 @@ import com.github.aiyingshi.osc.tv.utils.FileUtil;
 import com.github.aiyingshi.osc.tv.utils.LoginStateSync;
 import com.github.aiyingshi.osc.tv.utils.MpvConfigSync;
 import com.github.aiyingshi.osc.tv.utils.Notify;
+import com.github.aiyingshi.osc.tv.utils.SubtitleFile;
 import com.github.aiyingshi.osc.tv.utils.ProgressRequestBody;
 import com.github.aiyingshi.osc.tv.utils.ResUtil;
 import com.github.aiyingshi.osc.tv.utils.SyncFiles;
@@ -114,7 +115,7 @@ public class Action implements Process {
         String path = params.get("path");
         if (TextUtils.isEmpty(path)) return;
         if (path.endsWith(".apk")) FileUtil.openFile(Path.local(path));
-        else if (path.endsWith(".srt") || path.endsWith(".ssa") || path.endsWith(".ass")) RefreshEvent.subtitle(path);
+        else if (SubtitleFile.isSubtitle(path)) RefreshEvent.subtitle(path);
         else ServerEvent.setting(path);
     }
 

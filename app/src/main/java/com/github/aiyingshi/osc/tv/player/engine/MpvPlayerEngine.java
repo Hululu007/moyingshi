@@ -19,7 +19,10 @@ import androidx.annotation.Nullable;
 
 import com.github.aiyingshi.osc.tv.App;
 import com.github.aiyingshi.osc.tv.R;
+import com.github.aiyingshi.osc.tv.bean.Sub;
 import com.github.aiyingshi.osc.tv.bean.Track;
+
+import java.util.function.Consumer;
 import com.github.aiyingshi.osc.tv.player.AudioPlaybackDiagnostics;
 import com.github.aiyingshi.osc.tv.player.PlayerHelper;
 import com.github.aiyingshi.osc.tv.player.PlaybackRoute;
@@ -439,6 +442,19 @@ public class MpvPlayerEngine implements PlayerEngine {
     @Override
     public boolean isVod() {
         return TimelineStreamKindPolicy.isVod(player.getDuration(), player.isCurrentMediaItemLive());
+    }
+
+    @Override
+    public SubtitleAddition addSubtitle(Sub sub, Consumer<Boolean> onCompleted) {
+        if (player == null || sub == null || sub.isEmpty()) return SubtitleAddition.REJECTED;
+        if (!player.canAddSubtitle()) return SubtitleAddition.REJECTED;
+        retainSubtitleSurfaceForCurrentItem();
+        return player.addSubtitle(ExoUtil.buildSubtitleConfig(sub), onCompleted) ? SubtitleAddition.SUBMITTED : SubtitleAddition.REJECTED;
+    }
+
+    @Override
+    public void cancelPendingSubtitleSelection() {
+        if (player != null) player.cancelPendingSubtitleSelection();
     }
 
     @Override

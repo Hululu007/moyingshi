@@ -84,6 +84,27 @@ public class ExternalSubtitleInputTest {
     }
 
     @Test
+    public void manualSelectionRetainsForcedFlagsAndDemotesPreviousDefault() {
+        Sub previous = Sub.create("Previous", "https://fixture.test/previous.srt", "en", "");
+        previous.setFlag(C.SELECTION_FLAG_DEFAULT | C.SELECTION_FLAG_FORCED);
+        Sub selected = Sub.create("Selected", "https://fixture.test/selected.ass", "zh", "");
+        selected.setFlag(C.SELECTION_FLAG_FORCED);
+        PlaySpec spec = PlaySpec.from(result(previous, selected), "current", MediaMetadata.EMPTY);
+
+        spec.setSub(selected);
+        spec.setSub(new Sub());
+
+        assertEquals(List.of(selected, previous), spec.getSubs());
+        assertEquals(C.SELECTION_FLAG_FORCED, selected.getFlag());
+        assertEquals(C.SELECTION_FLAG_AUTOSELECT, previous.getFlag());
+        List<MediaItem.SubtitleConfiguration> configs = ExoUtil.getMediaItem(spec, 0)
+                .localConfiguration.subtitleConfigurations;
+        assertEquals("webhtv-ass-external:0", configs.get(0).id);
+        assertEquals(C.SELECTION_FLAG_FORCED, configs.get(0).selectionFlags);
+        assertEquals(C.SELECTION_FLAG_AUTOSELECT, configs.get(1).selectionFlags);
+    }
+
+    @Test
     public void missingMimeRecognizesOnlyKnownExtensionsFromUriPath() {
         String[] suffixes = {"ass", "SSA", "srt", "VTT", "ttml", "XML", "dfxp"};
         String[] expected = {MimeTypes.TEXT_SSA, MimeTypes.TEXT_SSA, MimeTypes.APPLICATION_SUBRIP,

@@ -65,6 +65,7 @@ import com.github.aiyingshi.osc.tv.ui.fragment.SettingPersonalFragment;
 import com.github.aiyingshi.osc.tv.ui.fragment.SettingPlayerFragment;
 import com.github.aiyingshi.osc.tv.ui.fragment.SettingSearchFragment;
 import com.github.aiyingshi.osc.tv.ui.fragment.SettingSubtitleFragment;
+import com.github.aiyingshi.osc.tv.ui.fragment.SubtitleServicesFragment;
 import com.github.aiyingshi.osc.tv.ui.fragment.VodFragment;
 import com.github.aiyingshi.osc.tv.utils.CrashRestartMode;
 import com.github.aiyingshi.osc.tv.utils.FileChooser;
@@ -133,6 +134,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     private int lastFoldButtonIconRes;
     /** 上次刷新底栏时底栏实验室开关的值，回首页时变了就重刷底栏。 */
     private boolean lastLabNav = true;
+    private int subtitleServicesReturnPosition = 2;
 
     @Override
     protected ViewBinding getBinding() {
@@ -243,6 +245,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             case 9 -> SettingAdFragment.newInstance();
             case 10 -> SettingSearchFragment.newInstance();
             case 11 -> SettingDetailFragment.newInstance();
+            case 12 -> SubtitleServicesFragment.newInstance();
             default -> null;
         });
         if (savedInstanceState == null) change(0);
@@ -356,6 +359,11 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         setNavigationVisible(true);
         if (position < 2) selectNavigation(position);
         else changeFragment(position);
+    }
+
+    public void openSubtitleServices(int returnPosition) {
+        subtitleServicesReturnPosition = returnPosition;
+        change(12);
     }
 
     public void setNavigationVisible(boolean visible) {
@@ -1041,6 +1049,8 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         } else if (returnVodFromEnhance && mManager.isVisible(3)) {
             returnVodFromEnhance = false;
             change(0);
+        } else if (mManager.isVisible(12)) {
+            change(subtitleServicesReturnPosition);
         } else if (isSettingSubPageVisible()) {
             change(1);
         } else if (mManager.isVisible(1)) {

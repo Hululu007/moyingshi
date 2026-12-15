@@ -22,6 +22,7 @@ import com.github.aiyingshi.osc.tv.setting.PlaybackPerformanceSetting;
 import com.github.aiyingshi.osc.tv.setting.PlayerButtonSetting;
 import com.github.aiyingshi.osc.tv.setting.LiveSetting;
 import com.github.aiyingshi.osc.tv.setting.PlayerSetting;
+import com.github.aiyingshi.osc.tv.setting.SubtitleServiceSetting;
 import com.github.aiyingshi.osc.tv.setting.PreloadSetting;
 import com.github.aiyingshi.osc.tv.setting.Setting;
 import com.github.aiyingshi.osc.tv.ui.base.BaseActivity;
@@ -112,6 +113,7 @@ public class SettingPlayerActivity extends BaseActivity implements UaListener, B
         setMpvRows();
         mBinding.renderText.setText((render = ResUtil.getStringArray(R.array.select_render))[PlayerSetting.getRender()]);
         mBinding.captionText.setText((caption = ResUtil.getStringArray(R.array.select_caption))[PlayerSetting.isCaption() ? 1 : 0]);
+        updateSubtitleServicesText();
         hidePerformanceRows();
     }
 
@@ -158,6 +160,7 @@ public class SettingPlayerActivity extends BaseActivity implements UaListener, B
         mBinding.tunnel.setOnClickListener(this::setTunnel);
         mBinding.exo4kCompat.setOnClickListener(this::onPerformance);
         mBinding.caption.setOnClickListener(this::setCaption);
+        mBinding.subtitleServices.setOnClickListener(view -> SubtitleServicesActivity.start(this));
         mBinding.caption.setOnLongClickListener(this::onCaption);
         mBinding.background.setOnClickListener(this::onBackground);
         mBinding.musicNotification.setOnClickListener(this::setMusicNotification);
@@ -505,6 +508,16 @@ public class SettingPlayerActivity extends BaseActivity implements UaListener, B
         mBinding.audioPassThrough.setVisibility(View.GONE);
         mBinding.videoDecode.setVisibility(View.GONE);
         mBinding.aac.setVisibility(View.GONE);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateSubtitleServicesText();
+    }
+
+    private void updateSubtitleServicesText() {
+        mBinding.subtitleServicesText.setText(getString(R.string.subtitle_service_summary, SubtitleServiceSetting.getReadyOptions().size()));
     }
 
     private void setCaption(View view) {
