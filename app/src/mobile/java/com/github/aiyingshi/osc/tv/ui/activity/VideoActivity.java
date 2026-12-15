@@ -176,6 +176,7 @@ import com.github.aiyingshi.osc.tv.ui.dialog.PictureAdjustDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.QuickSearchDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.ReceiveDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.SubtitleDialog;
+import com.github.aiyingshi.osc.tv.ui.dialog.SubtitleManualSearchDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.SubtitleSearchDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.TmdbSearchDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.TitleDialog;

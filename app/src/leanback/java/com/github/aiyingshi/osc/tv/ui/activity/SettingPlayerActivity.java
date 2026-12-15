@@ -198,6 +198,7 @@ public class SettingPlayerActivity extends BaseActivity implements UaListener, B
         // 只刷这两处，不重跑 initView，免得焦点跳回顶部。
         mBinding.lut.setVisibility(ModuleManager.getInstance(this).isEnabled(ModuleDefinition.LUT.id) ? View.VISIBLE : View.GONE);
         setMpvRows();
+        updateSubtitleServicesText();
     }
 
     private void setKernel(View view) {
@@ -508,12 +509,6 @@ public class SettingPlayerActivity extends BaseActivity implements UaListener, B
         mBinding.audioPassThrough.setVisibility(View.GONE);
         mBinding.videoDecode.setVisibility(View.GONE);
         mBinding.aac.setVisibility(View.GONE);
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        updateSubtitleServicesText();
     }
 
     private void updateSubtitleServicesText() {

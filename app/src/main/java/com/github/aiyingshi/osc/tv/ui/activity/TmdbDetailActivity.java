@@ -183,6 +183,7 @@ import com.github.aiyingshi.osc.tv.ui.dialog.MultiThreadProxyDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.PictureAdjustDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.PlayerKernelDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.SubtitleDialog;
+import com.github.aiyingshi.osc.tv.ui.dialog.SubtitleManualSearchDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.SubtitleSearchDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.TitleDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.ChoiceDialog;
