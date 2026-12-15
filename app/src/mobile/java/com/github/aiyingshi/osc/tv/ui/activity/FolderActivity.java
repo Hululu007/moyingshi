@@ -8,14 +8,17 @@ import android.view.MenuItem;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.Toolbar;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.viewbinding.ViewBinding;
 
 import com.github.aiyingshi.osc.tv.R;
 import com.github.aiyingshi.osc.tv.bean.Class;
 import com.github.aiyingshi.osc.tv.bean.Result;
 import com.github.aiyingshi.osc.tv.databinding.ActivityFolderBinding;
+import com.github.aiyingshi.osc.tv.model.SiteViewModel;
 import com.github.aiyingshi.osc.tv.ui.base.BaseActivity;
 import com.github.aiyingshi.osc.tv.ui.fragment.FolderFragment;
+import com.github.aiyingshi.osc.tv.utils.Notify;
 
 public class FolderActivity extends BaseActivity {
 
@@ -69,6 +72,7 @@ public class FolderActivity extends BaseActivity {
 
     @Override
     protected void initView(Bundle savedInstanceState) {
+        new ViewModelProvider(this).get(SiteViewModel.class).getAction().observe(this, result -> Notify.show(result.getMsg()));
         setSupportActionBar(mBinding.toolbar);
         Class type = getResult().getTypes().get(0);
         setTitle(type.getTypeName());

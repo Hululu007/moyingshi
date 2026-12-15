@@ -10,6 +10,7 @@ import com.github.aiyingshi.osc.tv.api.SiteApi;
 import com.github.aiyingshi.osc.tv.api.config.VodConfig;
 import com.github.aiyingshi.osc.tv.bean.Result;
 import com.github.aiyingshi.osc.tv.bean.Site;
+import com.github.aiyingshi.osc.tv.event.RefreshEvent;
 import com.github.aiyingshi.osc.tv.exception.ExtractException;
 import com.github.aiyingshi.osc.tv.playback.PlaybackResult;
 import com.github.aiyingshi.osc.tv.playback.vod.VodPlayRequest;
@@ -19,6 +20,7 @@ import com.github.aiyingshi.osc.tv.player.karaoke.KaraokeResult;
 import com.github.aiyingshi.osc.tv.setting.Setting;
 import com.github.aiyingshi.osc.tv.setting.SiteBlockSetting;
 import com.github.aiyingshi.osc.tv.setting.SiteHealthStore;
+import com.github.aiyingshi.osc.tv.utils.Notify;
 import com.github.aiyingshi.osc.tv.utils.Task;
 import com.google.common.util.concurrent.FluentFuture;
 import com.google.common.util.concurrent.Futures;
@@ -35,6 +37,7 @@ import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
@@ -62,6 +65,10 @@ public class SiteViewModel extends ViewModel {
     private final AtomicInteger isolatedPlayerId;
     private ListeningExecutorService searchExecutor;
     private ListenableFuture<Result> isolatedPlayerFuture;
+    private final Executor callbackExecutor;
+    private final HomeLoader homeLoader;
+    private final Consumer<String> errorNotifier;
+    private boolean loadingHome;
     private KaraokeResult karaokeResult;
     private int karaokeResultAction;
     /**
@@ -72,7 +79,15 @@ public class SiteViewModel extends ViewModel {
      */
     private volatile boolean cleared;
 
+    interface HomeLoader {
+        Result load(Site site) throws Exception;
+    }
+
     public SiteViewModel() {
+        this(App::post, SiteApi::homeContent, Notify::show);
+    }
+
+    SiteViewModel(Executor callbackExecutor, HomeLoader homeLoader, Consumer<String> errorNotifier) {
         result = new MutableLiveData<>();
         player = new MutableLiveData<>();
         search = new MutableLiveData<>();
@@ -81,6 +96,9 @@ public class SiteViewModel extends ViewModel {
         searchEpoch = new AtomicInteger(0);
         searchFuture = new CopyOnWriteArrayList<>();
         searchLock = new Object();
+        this.callbackExecutor = Objects.requireNonNull(callbackExecutor);
+        this.homeLoader = Objects.requireNonNull(homeLoader);
+        this.errorNotifier = Objects.requireNonNull(errorNotifier);
         // Player spiders can share a loopback proxy and may ignore interruption.
         // Keep resolutions serial so a canceled source fully exits before the next starts.
         playerExecutor = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor());
@@ -143,11 +161,55 @@ public class SiteViewModel extends ViewModel {
     }
 
     public void homeContent() {
-        execute(TaskType.RESULT, result, () -> SiteApi.homeContent(VodConfig.get().getHome()));
+        loadingHome = true;
+        loadHomeContent(VodConfig.get().getHome(), false);
+    }
+
+    public void refreshHomeContent(Site site) {
+        if (site != null && !site.isEmpty()) loadHomeContent(site, true);
+    }
+
+    private void loadHomeContent(Site site, boolean notifyCategories) {
+        if (cleared) return;
+        AtomicInteger taskId = Objects.requireNonNull(taskIds.get(TaskType.RESULT));
+        int currentId = taskId.incrementAndGet();
+        ListenableFuture<?> old = futures.get(TaskType.RESULT);
+        if (old != null) old.cancel(true);
+        String siteKey = site == null ? "" : site.getKey();
+        FluentFuture<Result> future = FluentFuture.from(Task.executor().submit(() -> homeLoader.load(site)))
+                .withTimeout(Constant.TIMEOUT_VOD, TimeUnit.MILLISECONDS, Task.scheduler());
+        futures.put(TaskType.RESULT, future);
+        future.addCallback(Task.callback(
+                value -> {
+                    if (taskId.get() == currentId) onHomeContent(siteKey, value, notifyCategories);
+                },
+                error -> {
+                    if (error instanceof CancellationException) return;
+                    if (taskId.get() == currentId) handleHomeError(error);
+                }
+        ), callbackExecutor);
+    }
+
+    private void onHomeContent(String siteKey, Result value, boolean notifyCategories) {
+        Result safe = value == null ? Result.empty() : value;
+        boolean success = safe.getCode() == 0;
+        if (!loadingHome && !success) return;
+        loadingHome = false;
+        result.setValue(safe);
+        if (notifyCategories && success) RefreshEvent.homeContentLoaded(siteKey, safe);
+    }
+
+    private void handleHomeError(Throwable error) {
+        boolean publish = loadingHome;
+        loadingHome = false;
+        String message = error instanceof ExtractException ? error.getMessage() : null;
+        if (publish) result.setValue(message != null ? Result.error(message) : Result.empty());
+        if (message != null) errorNotifier.accept(message);
+        error.printStackTrace();
     }
 
     public void categoryContent(String key, String tid, String page, boolean filter, HashMap<String, String> extend) {
-        execute(TaskType.RESULT, result, () -> SiteApi.categoryContent(key, tid, page, filter, extend));
+        execute(TaskType.RESULT, result, () -> SiteApi.categoryContent(key, tid, page, filter, extend), null, null, true);
     }
 
     public void action(String key, String act) {
@@ -444,7 +506,7 @@ public class SiteViewModel extends ViewModel {
             liveData.postValue(result);
             return;
         }
-        App.post(() -> {
+        callbackExecutor.execute(() -> {
             if (taskId.get() == currentId) liveData.setValue(result);
         });
     }
@@ -472,10 +534,19 @@ public class SiteViewModel extends ViewModel {
         // 必须先置位再关池：反过来会留下「池已终止但 cleared=false」的窗口。
         cleared = true;
         stopSearch();
-        futures.values().forEach(future -> future.cancel(true));
+        cancelAllTasks();
+        playback.invalidate();
         cancelPlayerContentIsolated();
         playerExecutor.shutdownNow();
         isolatedPlayerExecutor.shutdownNow();
+    }
+
+    private void cancelAllTasks() {
+        for (TaskType type : TaskType.values()) {
+            Objects.requireNonNull(taskIds.get(type)).incrementAndGet();
+            ListenableFuture<?> future = futures.remove(type);
+            if (future != null) future.cancel(true);
+        }
     }
 
     private enum TaskType {RESULT, PLAYER, ACTION}

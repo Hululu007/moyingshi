@@ -453,6 +453,7 @@ private int mAudioBackgroundRandomNonce;
     private PersonalRecommendationService.RecommendationPage mNativePersonalTmdbPage;
     private PersonalRecommendationService.RecommendationPage mNativePersonalDoubanPage;
     private PersonalRecommendationService.RecommendationPage mNativePersonalAiPage;
+    private boolean mPendingExplicitEpisodeHistoryMatch;
     private Map<String, View> mActionButtons;
     private final List<View> mCustomActionViews = new ArrayList<>();
     private HorizontalScrollView mCustomLeftButtons;
@@ -776,6 +777,22 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         start(activity, history.getSiteKey(), history.getVodId(), history.getVodName(), history.getVodPic(), null, history.getWallPic());
     }
 
+    public static void collect(Activity activity, String key, Vod item) {
+        collect(activity, key, item, item.getPic(), null);
+    }
+
+    public static void collect(Activity activity, String key, Vod item, String pic, String wallPic) {
+        collect(activity, key, item, pic, wallPic, "");
+    }
+
+    public static void collect(Activity activity, String key, Vod item, String pic, String wallPic, String searchKeyword) {
+        start(activity, key, item.getId(), item.getName(), pic, null, true, (TmdbItem) null, wallPic, item.getContent(), searchKeyword, item.getPlayId());
+    }
+
+    public static void start(Activity activity, String key, Vod item, String mark) {
+        start(activity, key, item.getId(), item.getName(), item.getPic(), item.getPlayId().isEmpty() ? mark : null, false, (TmdbItem) null, null, item.getContent(), "", item.getPlayId());
+    }
+
     public static void collect(Activity activity, String key, String id, String name, String pic) {
         start(activity, key, id, name, pic, null, true);
     }
@@ -885,19 +902,31 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     public static void start(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, com.github.aiyingshi.osc.tv.bean.TmdbItem tmdbItem, String wallPic, String content, String searchKeyword) {
+        start(activity, key, id, name, pic, mark, collect, tmdbItem, wallPic, content, searchKeyword, null);
+    }
+
+    private static void start(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, String wallPic, String content, String playId) {
+        start(activity, key, id, name, pic, mark, collect, (TmdbItem) null, wallPic, content, "", playId);
+    }
+
+    private static void start(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, com.github.aiyingshi.osc.tv.bean.TmdbItem tmdbItem, String wallPic, String content, String searchKeyword, String playId) {
         ImgUtil.preload(activity, pic);
         if (Setting.isPlaybackArtworkWall() && !TextUtils.isEmpty(wallPic) && !TextUtils.equals(wallPic, pic)) ImgUtil.preload(activity, wallPic);
         if (dispatchToContentHandler(activity, key, id, name, pic, mark)) return;
-        startSkippingDispatch(activity, key, id, name, pic, mark, collect, tmdbItem, wallPic, content, searchKeyword);
+        startSkippingDispatch(activity, key, id, name, pic, mark, collect, tmdbItem, wallPic, content, searchKeyword, playId);
     }
 
     /** 跳过 ContentDispatcher 的启动路径（供阅读器等 handler 判定内容不归自己管时回退）。 */
     public static void startSkippingDispatch(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, com.github.aiyingshi.osc.tv.bean.TmdbItem tmdbItem, String wallPic, String content) {
-        startSkippingDispatch(activity, key, id, name, pic, mark, collect, tmdbItem, wallPic, content, "");
+        startSkippingDispatch(activity, key, id, name, pic, mark, collect, tmdbItem, wallPic, content, "", null);
     }
 
     public static void startSkippingDispatch(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, com.github.aiyingshi.osc.tv.bean.TmdbItem tmdbItem, String wallPic, String content, String searchKeyword) {
-        if (tmdbItem == null && shouldOpenLegacyTmdbDetail(key, id)) {
+        startSkippingDispatch(activity, key, id, name, pic, mark, collect, tmdbItem, wallPic, content, searchKeyword, null);
+    }
+
+    private static void startSkippingDispatch(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, com.github.aiyingshi.osc.tv.bean.TmdbItem tmdbItem, String wallPic, String content, String searchKeyword, String playId) {
+        if (tmdbItem == null && TextUtils.isEmpty(playId) && shouldOpenLegacyTmdbDetail(key, id)) {
             TmdbDetailActivity.start(activity, key, id, name, pic, mark, null, Setting.getDetailOpenMode(), searchKeyword);
             return;
         }
@@ -907,6 +936,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         intent.putExtra("tmdbItem", tmdbItem);
         intent.putExtra("collect", collect);
         intent.putExtra("mark", mark);
+        intent.putExtra("playId", playId);
         intent.putExtra("name", name);
         intent.putExtra("pic", pic);
         intent.putExtra("wallPic", wallPic);
@@ -1237,6 +1267,14 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private String getContent() {
         return Objects.toString(getIntent().getStringExtra("content"), "");
+    }
+
+    private String getPlayId() {
+        return Objects.toString(getIntent().getStringExtra("playId"), "");
+    }
+
+    private void clearPlayId() {
+        getIntent().removeExtra("playId");
     }
 
     private String getMark() {
@@ -1782,7 +1820,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         super.onNewIntent(intent);
         String key = Objects.toString(intent.getStringExtra("key"), "");
         String id = Objects.toString(intent.getStringExtra("id"), "");
-        if (TextUtils.isEmpty(id) || id.equals(oldId) && key.equals(oldKey)) return;
+        if (TextUtils.isEmpty(id) || (id.equals(oldId) && TextUtils.equals(key, oldKey) && TextUtils.isEmpty(intent.getStringExtra("playId")) && getPlayId().isEmpty())) return;
+        mPendingExplicitEpisodeHistoryMatch = false;
         invalidateVodRequests();
         resetMetadata();
         mBinding.swipeLayout.setRefreshing(true);
@@ -1800,6 +1839,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         getIntent().removeExtra(OriginHistoryPlayback.EXTRA_KEY);
         getIntent().removeExtra(OriginHistoryPlayback.EXTRA_PAYLOAD);
         if (mOrigin != null && !OriginHistoryPlayback.hasPayload(intent)) { mOrigin.release(); mOrigin = null; }
+        if (TextUtils.isEmpty(intent.getStringExtra("playId"))) clearPlayId();
+        if (TextUtils.isEmpty(intent.getStringExtra("mark"))) getIntent().removeExtra("mark");
         getIntent().putExtras(intent);
         // intent 换了，缓存的集数标题必须一起失效，否则新条目会沿用上一部的标题。
         invalidateEpisodeTitlesCache();
@@ -2874,6 +2915,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void getDetail(Vod item) {
         resetMetadata();
+        mPendingExplicitEpisodeHistoryMatch = false;
         invalidateVodRequests();
         invalidateAutoDanmaku();
         revealManualSearch = false;
@@ -2884,6 +2926,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         getIntent().putExtra("key", item.getSiteKey());
         getIntent().putExtra("pic", item.getPic());
         getIntent().putExtra("id", item.getId());
+        if (item.getPlayId().isEmpty()) clearPlayId();
+        else {
+            getIntent().putExtra("playId", item.getPlayId());
+            getIntent().removeExtra("mark");
+        }
         mBinding.swipeLayout.setRefreshing(true);
         mBinding.swipeLayout.setEnabled(false);
         mBinding.scroll.scrollTo(0, 0);
@@ -2920,6 +2967,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void setEmpty(boolean finish) {
+        if (!getPlayId().isEmpty()) {
+            showMissingEpisodeError(R.string.error_episode_not_found);
+            return;
+        }
         if (isFromCollect() || finish) {
             finish();
         } else if (getName().isEmpty()) {
@@ -2929,6 +2980,25 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             App.post(mR4, 10000);
             checkSearch(false);
         }
+    }
+
+    private void showMissingEpisodeError(int resId) {
+        mPendingExplicitEpisodeHistoryMatch = false;
+        mVodEpisodeQueue.cancel();
+        NextEpisodePreload.discardReady();
+        mViewModel.cancelPlayerContent();
+        invalidatePlayerContent();
+        mPendingPlayerResult = null;
+        if (service() != null && isOwner()) {
+            invalidateShortDramaQueue("missing-episode");
+            subtitlePlaybackSession.stop(this);
+            player().stop();
+            player().clear();
+        }
+        mClock.setCallback(null);
+        mBinding.swipeLayout.setRefreshing(false);
+        mBinding.progressLayout.showContent();
+        showError(getString(resId));
     }
 
     private void showEmpty() {
@@ -4095,11 +4165,16 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     @Override
     public void onItemClick(Flag item) {
         if (item == null || mFlagAdapter.isEmpty()) return;
+        boolean hadPlayId = !getPlayId().isEmpty();
+        if (hadPlayId) {
+            clearPlayId();
+            mPendingExplicitEpisodeHistoryMatch = false;
+        }
         invalidateShortDramaQueue("line-switch");
         int position = mFlagAdapter.indexOf(item);
         Flag resolved = mFlagAdapter.get(position < 0 ? 0 : position);
         boolean initialBinding = mEpisodeAdapter == null || mEpisodeAdapter.isEmpty();
-        if (resolved.isSelected() && isPlaybackFlag(resolved) && !initialBinding) return;
+        if (resolved.isSelected() && isPlaybackFlag(resolved) && !initialBinding && !hadPlayId) return;
         Flag previous = getFlag();
         SpiderDebug.log("playback-action", "flag switch ui=mobile site=%s from=%s to=%s fullscreen=%s", getKey(), previous == null ? "" : previous.getFlag(), resolved.getFlag(), isFullscreen());
         mFlagAdapter.setSelected(resolved);
@@ -4116,6 +4191,22 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         else if (deferFlagSwitch && !episodeChanged) onRefresh();
         loadTmdbRelatedVideosForCurrentEpisode();
         mDeferFlagSwitchPlayback = false;
+    }
+
+    private void selectFlag(Flag item) {
+        if (item == null || mFlagAdapter.isEmpty()) return;
+        int position = mFlagAdapter.indexOf(item);
+        Flag resolved = mFlagAdapter.get(position < 0 ? 0 : position);
+        mFlagAdapter.setSelected(resolved);
+        if (mTmdbUIAdapter != null) {
+            mTmdbUIAdapter.setManualEpisodeSourceReversed(mHistory != null && mHistory.isRevSort());
+            mTmdbUIAdapter.setActiveFlag(resolved);
+        }
+        rememberFlagSelection(resolved);
+        scrollToPosition(mBinding.flag, mFlagAdapter.getPosition());
+        setEpisodeAdapter(resolved.getEpisodes());
+        scrollEpisodeToSelected();
+        setQualityVisible(false);
     }
 
     private boolean onEpisodeLongClick(Episode item) {
@@ -4135,7 +4226,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     public void onItemClick(Episode item) {
-        if (shouldEnterFullscreen(item)) return;
+        if (!getPlayId().isEmpty()) {
+            mPendingExplicitEpisodeHistoryMatch = true;
+            clearPlayId();
+        } else if (!mPendingExplicitEpisodeHistoryMatch && shouldEnterFullscreen(item)) {
+            return;
+        }
         invalidateShortDramaQueue("manual-episode");
         syncCurrentAudioPlaylistMetadata();
         Flag flag = getFlag();
@@ -6063,22 +6159,24 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onRefresh(boolean savePrevious) {
-        mVodEpisodeQueue.cancel();
-        Flag targetFlag = mFlagAdapter.isEmpty() ? null : getFlag();
-        Episode targetEpisode = targetFlag == null || mEpisodeAdapter.isEmpty() ? null : getEpisode();
-        var prepared = targetEpisode == null || player() == null ? null : mNextEpisodePreload.takePrepared(
-                player().getPlayer(), getHistoryKey(), getKey(), targetFlag.getFlag(),
-                getEpisodePlayFlag(targetFlag, targetEpisode), targetEpisode.getUrl());
-        if (savePrevious) saveHistory();
-        // 「切换线路不自动播放」：线路点击只换线路/选集列表，旧流继续播。
-        // 抑制必须先于拆流，否则用户还没点具体集数，正在看的视频就先被停掉了；
-        // 但仍在途的旧线路取流结果必须就地作废，否则它稍后返回会替用户自动起播旧线路。
         if (mDeferFlagSwitchPlayback) {
             mDeferFlagSwitchPlayback = false;
             if (mViewModel != null) mViewModel.cancelPlayerContent();
             invalidatePlayerContent();
             return;
         }
+        if (!getPlayId().isEmpty()) {
+            mPendingExplicitEpisodeHistoryMatch = false;
+            showMissingEpisodeError(R.string.error_episode_not_found);
+            return;
+        }
+        mVodEpisodeQueue.cancel();
+        Flag targetFlag = mFlagAdapter.getItemCount() == 0 ? null : getFlag();
+        Episode targetEpisode = targetFlag == null || mEpisodeAdapter.getItemCount() == 0 ? null : getEpisode();
+        var prepared = targetEpisode == null || player() == null || isOriginSession() ? null : mNextEpisodePreload.takePrepared(
+                player().getPlayer(), getHistoryKey(), getKey(), targetFlag.getFlag(),
+                getEpisodePlayFlag(targetFlag, targetEpisode), targetEpisode.getUrl());
+        if (savePrevious) saveHistory();
         invalidateShortDramaQueue("refresh");
         if (mViewModel != null) mViewModel.cancelPlayerContent();
         invalidatePlayerContent();
@@ -6086,11 +6184,15 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         player().stop();
         player().clear();
         mClock.setCallback(null);
-        if (mFlagAdapter.isEmpty()) return;
-        if (mEpisodeAdapter.isEmpty()) return;
+        clearLyrics();
+        clearKaraokeState();
+        if (mFlagAdapter.isEmpty() || mEpisodeAdapter.isEmpty()) {
+            mPendingExplicitEpisodeHistoryMatch = false;
+            return;
+        }
         Flag flag = getFlag();
         Episode episode = getEpisode();
-        getPlayer(flag, episode, flag == targetFlag && episode == targetEpisode ? prepared : null);
+        if (flag != null && episode != null) getPlayer(flag, episode, flag == targetFlag && episode == targetEpisode ? prepared : null);
     }
 
     private boolean onResetToggle() {
@@ -6874,10 +6976,25 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         boolean empty = item.getFlags().isEmpty();
         mBinding.flag.setVisibility(empty ? View.GONE : View.VISIBLE);
         boolean preservePlayback = mRestoringConfigurationPlayback && service() != null && !player().isEmpty();
-        if (empty) {
-            if (!preservePlayback) startFlow();
-        } else if (preservePlayback) {
-            restoreFlagSelectionWithoutPlayback();
+        if (preservePlayback) {
+            if (!empty) restoreFlagSelectionWithoutPlayback();
+        } else if (!getPlayId().isEmpty()) {
+            var match = empty ? null : VodPlaybackController.resolveExplicitEpisode(mFlagAdapter.getItems(), mHistory.getFlag(), getPlayId());
+            if (match == null) {
+                if (!empty) {
+                    selectFlag(mHistory.getFlag());
+                    if (mHistory.isRevSort()) reverseEpisode(true);
+                }
+                showMissingEpisodeError(R.string.error_episode_not_found);
+            } else {
+                selectFlag(match.flag());
+                mPendingExplicitEpisodeHistoryMatch = true;
+                clearPlayId();
+                onItemClick(match.episode());
+                if (mHistory.isRevSort()) reverseEpisode(true);
+            }
+        } else if (empty) {
+            startFlow();
         } else if (mImmersiveAudioResolved != null) {
             applyImmersiveAudioSelection(mImmersiveAudioResolved);
             if (mHistory.isRevSort()) reverseEpisode(true);
@@ -6905,7 +7022,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mHistory = mHistory == null ? createHistory(item) : mHistory;
         if (!TextUtils.isEmpty(getWallPic())) mHistory.setWallPic(getWallPic());
         // 文件夹点选需保留旧集身份，交给显式选集链路判断是否重置进度。
-        if (!TextUtils.isEmpty(getMark()) && findFolderPlaybackEpisode(item) == null) mHistory.setVodRemarks(getMark());
+        if (getPlayId().isEmpty() && !TextUtils.isEmpty(getMark()) && findFolderPlaybackEpisode(item) == null) mHistory.setVodRemarks(getMark());
         applyIntentPlaybackSelection(item);
         if (resumeHistory == null && Setting.isIncognito() && mHistory.getKey().equals(getHistoryKey())) mHistory.delete();
         setOpeningEndingText();
@@ -7168,13 +7285,16 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void updateHistory(Episode item, boolean sampleCurrent) {
-        // 换线路或源站刷新时同一集的 URL、集名格式可能变化，统一按播放恢复规则识别。
+        Flag flag = getFlag();
+        String vodFlag = flag == null ? "" : flag.getFlag();
         Episode historyEpisode = withSourceSeasonEpisodeIdentity(item);
-        // 历史里那集的 URL 仍能定位到当前线路条目时（同集多版本并存）才启用版本消歧；
-        // 换线路/换源/源站刷新后 URL 必然失配，必须保留集号容错，否则跨线路续播会丢失进度。
-        boolean versionAware = getFlag().containsEpisodeUrl(mHistory.getEpisode());
-        boolean sameEpisode = historyEpisode.matchesPlayback(mHistory.getEpisode(), versionAware);
-        boolean sameFlag = TextUtils.equals(mHistory.getVodFlag(), getFlag().getFlag());
+        boolean matchById = mPendingExplicitEpisodeHistoryMatch;
+        mPendingExplicitEpisodeHistoryMatch = false;
+        boolean versionAware = flag != null && flag.containsEpisodeUrl(mHistory.getEpisode());
+        boolean sameEpisode = matchById
+                ? VodPlaybackController.matchesHistoryEpisode(mHistory, item, true)
+                : historyEpisode.matchesPlayback(mHistory.getEpisode(), versionAware);
+        boolean sameFlag = TextUtils.equals(mHistory.getVodFlag(), vodFlag);
         if (!sameEpisode || !sameFlag) mIntroSkipPlayback.reset();
         if (sampleCurrent && (!sameEpisode || !sameFlag) && service() != null) {
             if (!tmdbHistoryResumePending) {
@@ -7198,7 +7318,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (!sameEpisode && !tmdbHistoryResumePending) {
             // updatePlaybackHistoryPosition() 刚把旧集进度写回 History；切换新集前必须先覆盖，
             // 否则新集没有独立缓存时会继承旧集进度并从错误位置开始播放。
-            EpisodePositionCache.EpisodePosition cached = skipEpisodePositionCache() ? null : EpisodePositionCache.get().get(
+            EpisodePositionCache.EpisodePosition cached = (matchById || skipEpisodePositionCache()) ? null : EpisodePositionCache.get().get(
                 getKey(),
                 getId(),
                 getFlag().getFlag(),
@@ -9013,7 +9133,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         setSizeText();
         updateVideoHeight();
         applyResizeMode(getScale());
-        checkOrientation();
+        checkOrientation(size);
         logVideoFrame("onSizeChanged after size=" + size.width + "x" + size.height);
     }
 
@@ -9316,14 +9436,14 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         return position > 0 ? position : C.TIME_UNSET;
     }
 
-private void checkOrientation() {
+    private void checkOrientation(VideoSize size) {
         // 用户点过旋转按钮之后方向由他决定：这里只负责在用户没表态时按视频宽高自动纠正。
         // 否则全屏下把横屏视频手动转成竖屏，切下一集的尺寸回调会立刻把方向改回去。
         if (manualRotate) return;
-        if (isFullscreen() && !isRotate() && player().isPortrait()) {
+        if (isFullscreen() && !isRotate() && size.height > size.width) {
             setRequestedOrientation(PlaybackOrientation.getPortraitVideoSizeOrientation());
             setRotate(true);
-        } else if (isFullscreen() && isRotate() && player().isLandscape()) {
+        } else if (isFullscreen() && isRotate() && size.width > size.height) {
             setRequestedOrientation(PlaybackOrientation.getLandscapeVideoSizeOrientation());
             setRotate(false);
         }

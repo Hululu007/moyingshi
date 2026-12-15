@@ -19,6 +19,7 @@ import androidx.annotation.NonNull;
 import androidx.core.content.pm.ShortcutInfoCompat;
 import androidx.core.content.pm.ShortcutManagerCompat;
 import androidx.core.graphics.drawable.IconCompat;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.viewbinding.ViewBinding;
 
 import com.github.aiyingshi.osc.tv.App;
@@ -44,6 +45,7 @@ import com.github.aiyingshi.osc.tv.glass.GlassNavItem;
 import com.github.aiyingshi.osc.tv.glass.GlassNavState;
 import com.github.aiyingshi.osc.tv.impl.Callback;
 import com.github.aiyingshi.osc.tv.lab.LabActivity;
+import com.github.aiyingshi.osc.tv.model.SiteViewModel;
 import com.github.aiyingshi.osc.tv.player.Source;
 import com.github.aiyingshi.osc.tv.receiver.ShortcutReceiver;
 import com.github.aiyingshi.osc.tv.server.Server;
@@ -156,6 +158,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
 
     @Override
     protected void initView(Bundle savedInstanceState) {
+        new ViewModelProvider(this).get(SiteViewModel.class).getAction().observe(this, result -> Notify.show(result.getMsg()));
         wideWindow = MobileWindow.isWide(this);
         returnVodFromEnhance = savedInstanceState != null && savedInstanceState.getBoolean(STATE_RETURN_VOD_FROM_ENHANCE);
         currentPosition = savedInstanceState == null ? 0 : savedInstanceState.getInt(STATE_CURRENT_POSITION, 0);

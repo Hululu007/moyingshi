@@ -715,6 +715,7 @@ private boolean runtimeHasSourceBundle;
     private final Runnable mShortDramaEndedFallback = this::fallbackShortDramaQueued;
     private AudioPlaybackResolver.Resolved mImmersiveAudioResolved;
     private boolean mImmersiveAudioRequested;
+    private boolean mPendingExplicitEpisodeHistoryMatch;
     private String mContextWallUrl;
     private String mContextWallLockedUrl;
     private String playHealthKey;
@@ -824,6 +825,18 @@ private boolean runtimeHasSourceBundle;
         start(activity, history.getSiteKey(), history.getVodId(), history.getVodName(), history.getVodPic(), null, false, true, (TmdbItem) null, history.getWallPic());
     }
 
+    public static void collect(Activity activity, String key, Vod item) {
+        collect(activity, key, item, item.getPic(), null);
+    }
+
+    public static void collect(Activity activity, String key, Vod item, String pic, String wallPic) {
+        collect(activity, key, item, pic, wallPic, "");
+    }
+
+    public static void collect(Activity activity, String key, Vod item, String pic, String wallPic, String searchKeyword) {
+        start(activity, key, item.getId(), item.getName(), pic, null, true, false, (TmdbItem) null, wallPic, null, searchKeyword, item.getPlayId());
+    }
+
     public static void collect(Activity activity, String key, String id, String name, String pic) {
         start(activity, key, id, name, pic, null, true, false);
     }
@@ -888,6 +901,10 @@ private boolean runtimeHasSourceBundle;
         return com.github.aiyingshi.osc.tv.content.ContentDispatcher.dispatchUrl(activity, url, title);
     }
 
+    public static void start(Activity activity, String key, Vod item, String mark) {
+        start(activity, key, item.getId(), item.getName(), item.getPic(), item.getPlayId().isEmpty() ? mark : null, false, false, (TmdbItem) null, null, null, "", item.getPlayId());
+    }
+
     public static void start(Activity activity, String key, String id, String name) {
         start(activity, key, id, name, null);
     }
@@ -933,6 +950,10 @@ private boolean runtimeHasSourceBundle;
     }
 
     public static void start(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, boolean cast, com.github.aiyingshi.osc.tv.bean.TmdbItem tmdbItem, String wallPic, String content, String searchKeyword) {
+        start(activity, key, id, name, pic, mark, collect, cast, tmdbItem, wallPic, content, searchKeyword, null);
+    }
+
+    private static void start(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, boolean cast, com.github.aiyingshi.osc.tv.bean.TmdbItem tmdbItem, String wallPic, String content, String searchKeyword, String playId) {
         long launch = System.currentTimeMillis();
         SpiderDebug.log("video-flow", "launch request key=%s id=%s name=%s collect=%s cast=%s", key, id, name, collect, cast);
         ImgUtil.preload(activity, pic);
@@ -941,16 +962,20 @@ private boolean runtimeHasSourceBundle;
             SpiderDebug.log("video-flow", "dispatched to content handler key=%s", key);
             return;
         }
-        startSkippingDispatch(activity, key, id, name, pic, mark, collect, cast, tmdbItem, wallPic, content, launch, searchKeyword);
+        startSkippingDispatch(activity, key, id, name, pic, mark, collect, cast, tmdbItem, wallPic, content, launch, searchKeyword, playId);
     }
 
     /** 跳过 ContentDispatcher 的启动路径（供阅读器等 handler 判定内容不归自己管时回退）。 */
     public static void startSkippingDispatch(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, boolean cast, com.github.aiyingshi.osc.tv.bean.TmdbItem tmdbItem, String wallPic, String content, long launch) {
-        startSkippingDispatch(activity, key, id, name, pic, mark, collect, cast, tmdbItem, wallPic, content, launch, "");
+        startSkippingDispatch(activity, key, id, name, pic, mark, collect, cast, tmdbItem, wallPic, content, launch, "", null);
     }
 
     public static void startSkippingDispatch(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, boolean cast, com.github.aiyingshi.osc.tv.bean.TmdbItem tmdbItem, String wallPic, String content, long launch, String searchKeyword) {
-        if (tmdbItem == null && shouldOpenLegacyTmdbDetail(key, id, cast)) {
+        startSkippingDispatch(activity, key, id, name, pic, mark, collect, cast, tmdbItem, wallPic, content, launch, searchKeyword, null);
+    }
+
+    private static void startSkippingDispatch(Activity activity, String key, String id, String name, String pic, String mark, boolean collect, boolean cast, com.github.aiyingshi.osc.tv.bean.TmdbItem tmdbItem, String wallPic, String content, long launch, String searchKeyword, String playId) {
+        if (tmdbItem == null && TextUtils.isEmpty(playId) && shouldOpenLegacyTmdbDetail(key, id, cast)) {
             TmdbDetailActivity.start(activity, key, id, name, pic, mark, null, Setting.getDetailOpenMode(), searchKeyword);
             return;
         }
@@ -962,6 +987,7 @@ private boolean runtimeHasSourceBundle;
         intent.putExtra("collect", collect);
         intent.putExtra("cast", cast);
         intent.putExtra("mark", mark);
+        intent.putExtra("playId", playId);
         intent.putExtra("name", name);
         intent.putExtra("pic", pic);
         intent.putExtra("wallPic", wallPic);
@@ -1304,6 +1330,14 @@ private boolean runtimeHasSourceBundle;
 
     private String getContent() {
         return Objects.toString(getIntent().getStringExtra("content"), "");
+    }
+
+    private String getPlayId() {
+        return Objects.toString(getIntent().getStringExtra("playId"), "");
+    }
+
+    private void clearPlayId() {
+        getIntent().removeExtra("playId");
     }
 
     private String getMark() {
@@ -1778,9 +1812,12 @@ private boolean runtimeHasSourceBundle;
         super.onNewIntent(intent);
         String key = Objects.toString(intent.getStringExtra("key"), "");
         String id = Objects.toString(intent.getStringExtra("id"), "");
-        if (TextUtils.isEmpty(id) || (id.equals(oldId) && key.equals(oldKey))) return;
+        if (TextUtils.isEmpty(id) || (id.equals(oldId) && TextUtils.equals(key, oldKey) && TextUtils.isEmpty(intent.getStringExtra("playId")) && getPlayId().isEmpty())) return;
+        mPendingExplicitEpisodeHistoryMatch = false;
         invalidateVodRequests();
         saveHistory();
+        if (TextUtils.isEmpty(intent.getStringExtra("playId"))) clearPlayId();
+        if (TextUtils.isEmpty(intent.getStringExtra("mark"))) getIntent().removeExtra("mark");
         getIntent().removeExtra(EXTRA_TMDB_PLAY_FLAG);
         getIntent().removeExtra(EXTRA_TMDB_PLAY_FLAG_KEY);
         getIntent().removeExtra(EXTRA_TMDB_PLAY_EPISODE_NAME);
@@ -3261,6 +3298,7 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void getDetail(Vod item) {
+        mPendingExplicitEpisodeHistoryMatch = false;
         invalidateVodRequests();
         invalidateAutoDanmaku();
         cancelKeySeek();
@@ -3270,6 +3308,11 @@ private boolean runtimeHasSourceBundle;
         getIntent().putExtra("key", item.getSiteKey());
         getIntent().putExtra("pic", item.getPic());
         getIntent().putExtra("id", item.getId());
+        if (item.getPlayId().isEmpty()) clearPlayId();
+        else {
+            getIntent().putExtra("playId", item.getPlayId());
+            getIntent().removeExtra("mark");
+        }
         mBinding.scroll.scrollTo(0, 0);
         mClock.setCallback(null);
         updateNavigationKey();
@@ -3314,6 +3357,10 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void setEmpty(boolean finish) {
+        if (!getPlayId().isEmpty()) {
+            showMissingEpisodeError(R.string.error_episode_not_found);
+            return;
+        }
         if (finish) {
             finish();
         } else if (getName().isEmpty()) {
@@ -4603,17 +4650,10 @@ private boolean runtimeHasSourceBundle;
         Flag resolved = mFlagAdapter.get(position < 0 ? 0 : position);
         boolean initialBinding = mEpisodeAdapter.getItemCount() == 0;
         if (resolved.isSelected() && isPlaybackFlag(resolved) && !initialBinding) return;
+        if (!getPlayId().isEmpty()) clearPlayId();
         Flag previous = getFlag();
         SpiderDebug.log("playback-action", "flag switch ui=leanback site=%s from=%s to=%s fullscreen=%s", getKey(), previous == null ? "" : previous.getFlag(), resolved.getFlag(), isFullscreen());
-        int oldPosition = mFlagAdapter.getSelectedPosition();
-        mFlagAdapter.setSelected(resolved);
-        if (mTmdbUIAdapter != null) {mTmdbUIAdapter.setManualEpisodeSourceReversed(mHistory!=null && mHistory.isRevSort());mTmdbUIAdapter.setActiveFlag(resolved);}
-        rememberFlagSelection(resolved);
-        int newPosition = mFlagAdapter.getSelectedPosition();
-        if (newPosition != RecyclerView.NO_POSITION) mBinding.flag.setSelectedPosition(newPosition);
-        notifyItemsChanged(mBinding.flag, mFlagAdapter, oldPosition, newPosition);
-        setEpisodeAdapter(resolved.getEpisodes());
-        setQualityVisible(false);
+        selectFlag(resolved);
         boolean deferFlagSwitch = FlagSwitchPlaybackPolicy.shouldDeferPlayback(PlayerSetting.isDeferFlagSwitchPlayback(), mProgrammaticFlagSwitch);
         mDeferFlagSwitchPlayback = deferFlagSwitch && !initialBinding;
         boolean episodeChanged = seamless(resolved);
@@ -4621,6 +4661,21 @@ private boolean runtimeHasSourceBundle;
         else if (deferFlagSwitch && !episodeChanged) onRefresh();
         loadTmdbRelatedVideosForCurrentEpisode();
         mDeferFlagSwitchPlayback = false;
+    }
+
+    private void selectFlag(Flag item) {
+        if (mFlagAdapter.getItemCount() == 0 || item == null) return;
+        int position = mFlagAdapter.indexOf(item);
+        Flag resolved = mFlagAdapter.get(position < 0 ? 0 : position);
+        int oldPosition = mFlagAdapter.getSelectedPosition();
+        mFlagAdapter.setSelected(resolved);
+        if (mTmdbUIAdapter != null) {mTmdbUIAdapter.setManualEpisodeSourceReversed(mHistory != null && mHistory.isRevSort()); mTmdbUIAdapter.setActiveFlag(resolved);}
+        rememberFlagSelection(resolved);
+        int newPosition = mFlagAdapter.getSelectedPosition();
+        if (newPosition != RecyclerView.NO_POSITION) mBinding.flag.setSelectedPosition(newPosition);
+        notifyItemsChanged(mBinding.flag, mFlagAdapter, oldPosition, newPosition);
+        setEpisodeAdapter(resolved.getEpisodes());
+        setQualityVisible(false);
     }
 
     private void setEpisodeAdapter(List<Episode> items) {
@@ -4843,6 +4898,10 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void selectEpisode(Episode item, boolean scrollToEpisode) {
+        if (!getPlayId().isEmpty()) {
+            mPendingExplicitEpisodeHistoryMatch = true;
+            clearPlayId();
+        }
         int oldPosition = mEpisodeAdapter.getSelectedPosition();
         mFlagAdapter.toggle(item);
         int newPosition = mEpisodeAdapter.indexOf(item);
@@ -6183,23 +6242,25 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void onRefresh(boolean savePrevious) {
-        mVodEpisodeQueue.cancel();
+        if (!getPlayId().isEmpty()) {
+            mPendingExplicitEpisodeHistoryMatch = false;
+            showMissingEpisodeError(R.string.error_episode_not_found);
+            return;
+        }
         cancelKeySeek();
-        Flag targetFlag = mFlagAdapter.getItemCount() == 0 ? null : getFlag();
-        Episode targetEpisode = targetFlag == null || mEpisodeAdapter.getItemCount() == 0 ? null : getEpisode();
-        var prepared = targetEpisode == null || player() == null || isOriginSession() ? null : mNextEpisodePreload.takePrepared(
-                player().getPlayer(), getHistoryKey(), getKey(), targetFlag.getFlag(),
-                getEpisodePlayFlag(targetFlag, targetEpisode), targetEpisode.getUrl());
-        if (savePrevious) saveHistory();
-        // 「切换线路不自动播放」：线路点击只换线路/选集列表，旧流继续播。
-        // 抑制必须先于拆流，否则用户还没点具体集数，正在看的视频就先被停掉了；
-        // 但仍在途的旧线路取流结果必须就地作废，否则它稍后返回会替用户自动起播旧线路。
         if (mDeferFlagSwitchPlayback) {
             mDeferFlagSwitchPlayback = false;
             if (mViewModel != null) mViewModel.cancelPlayerContent();
             invalidatePlayerContent();
             return;
         }
+        mVodEpisodeQueue.cancel();
+        Flag targetFlag = mFlagAdapter.getItemCount() == 0 ? null : getFlag();
+        Episode targetEpisode = targetFlag == null || mEpisodeAdapter.getItemCount() == 0 ? null : getEpisode();
+        var prepared = targetEpisode == null || player() == null || isOriginSession() ? null : mNextEpisodePreload.takePrepared(
+                player().getPlayer(), getHistoryKey(), getKey(), targetFlag.getFlag(),
+                getEpisodePlayFlag(targetFlag, targetEpisode), targetEpisode.getUrl());
+        if (savePrevious) saveHistory();
         invalidateShortDramaQueue("refresh");
         if (mViewModel != null) mViewModel.cancelPlayerContent();
         invalidatePlayerContent();
@@ -6208,11 +6269,15 @@ private boolean runtimeHasSourceBundle;
         player().clear();
         mClock.setCallback(null);
         updateVideoCover();
-        if (mFlagAdapter.getItemCount() == 0) return;
-        if (mEpisodeAdapter.getItemCount() == 0) return;
+        clearLyrics();
+        clearKaraokeState();
+        if (mFlagAdapter.getItemCount() == 0 || mEpisodeAdapter.getItemCount() == 0) {
+            mPendingExplicitEpisodeHistoryMatch = false;
+            return;
+        }
         Flag flag = getFlag();
         Episode episode = getEpisode();
-        getPlayer(flag, episode, flag == targetFlag && episode == targetEpisode ? prepared : null);
+        if (flag != null && episode != null) getPlayer(flag, episode, flag == targetFlag && episode == targetEpisode ? prepared : null);
     }
 
     private boolean onResetToggle() {
@@ -6566,6 +6631,24 @@ private boolean runtimeHasSourceBundle;
         hideProgress();
     }
 
+    private void showMissingEpisodeError(int resId) {
+        mPendingExplicitEpisodeHistoryMatch = false;
+        mVodEpisodeQueue.cancel();
+        NextEpisodePreload.discardReady();
+        invalidateShortDramaQueue("missing-episode");
+        if (mViewModel != null) mViewModel.cancelPlayerContent();
+        invalidatePlayerContent();
+        mPendingPlayer = null;
+        if (service() != null && isOwner()) {
+            subtitlePlaybackSession.stop(this);
+            player().stop();
+            player().clear();
+        }
+        mClock.setCallback(null);
+        mBinding.progressLayout.showContent();
+        showError(getString(resId));
+    }
+
     private void showError(String text) {
         mBinding.widget.error.setVisibility(View.VISIBLE);
         mBinding.widget.text.setText(text);
@@ -6761,7 +6844,18 @@ private boolean runtimeHasSourceBundle;
         boolean empty = item.getFlags().isEmpty();
         mBinding.flag.setVisibility(empty ? View.GONE : View.VISIBLE);
         if (empty) {
-            startFlow();
+            if (!getPlayId().isEmpty()) showMissingEpisodeError(R.string.error_episode_not_found);
+            else startFlow();
+        } else if (!getPlayId().isEmpty()) {
+            var match = VodPlaybackController.resolveExplicitEpisode(mFlagAdapter.getItems(), mHistory.getFlag(), getPlayId());
+            selectFlag(match == null ? mHistory.getFlag() : match.flag());
+            if (match != null) {
+                mPendingExplicitEpisodeHistoryMatch = true;
+                clearPlayId();
+                selectEpisode(match.episode(), true);
+            }
+            if (mHistory.isRevSort()) reverseEpisode(true);
+            if (match == null) showMissingEpisodeError(R.string.error_episode_not_found);
         } else if (mImmersiveAudioResolved != null) {
             applyImmersiveAudioSelection(mImmersiveAudioResolved);
             if (mHistory.isRevSort()) reverseEpisode(true);
@@ -6794,7 +6888,7 @@ private boolean runtimeHasSourceBundle;
         mHistory = mHistory == null ? createHistory(item) : mHistory;
         if (!TextUtils.isEmpty(getWallPic())) mHistory.setWallPic(getWallPic());
         // 文件夹点选需保留旧集身份，交给显式选集链路判断是否重置进度。
-        if (!TextUtils.isEmpty(getMark()) && findFolderPlaybackEpisode(item) == null) mHistory.setVodRemarks(getMark());
+        if (getPlayId().isEmpty() && !TextUtils.isEmpty(getMark()) && findFolderPlaybackEpisode(item) == null) mHistory.setVodRemarks(getMark());
         applyIntentPlaybackSelection(item);
         if (resumeHistory == null && Setting.isIncognito() && mHistory.getKey().equals(getHistoryKey())) mHistory.delete();
         setOpeningEndingText();
@@ -7117,12 +7211,14 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void updateHistory(Episode item, boolean sampleCurrent) {
+        boolean matchById = mPendingExplicitEpisodeHistoryMatch;
+        mPendingExplicitEpisodeHistoryMatch = false;
         // 换线路或源站刷新时同一集的 URL、集名格式可能变化，统一按播放恢复规则识别。
         Episode historyEpisode = withSourceSeasonEpisodeIdentity(item);
         // 历史里那集的 URL 仍能定位到当前线路条目时（同集多版本并存）才启用版本消歧；
         // 换线路/换源/源站刷新后 URL 必然失配，必须保留集号容错，否则跨线路续播会丢失进度。
         boolean versionAware = getFlag().containsEpisodeUrl(mHistory.getEpisode());
-        boolean sameEpisode = historyEpisode.matchesPlayback(mHistory.getEpisode(), versionAware);
+        boolean sameEpisode = matchById ? VodPlaybackController.matchesHistoryEpisode(mHistory, item, true) : historyEpisode.matchesPlayback(mHistory.getEpisode(), versionAware);
         boolean sameFlag = TextUtils.equals(mHistory.getVodFlag(), getFlag().getFlag());
         if (!sameEpisode || !sameFlag) mIntroSkipPlayback.reset();
         if (sampleCurrent && (!sameEpisode || !sameFlag) && service() != null) {
@@ -7147,7 +7243,7 @@ private boolean runtimeHasSourceBundle;
         if (!sameEpisode && !tmdbHistoryResumePending) {
             // updatePlaybackHistoryPosition() 刚把旧集进度写回 History；切换新集前必须先覆盖，
             // 否则新集没有独立缓存时会继承旧集进度并从错误位置开始播放。
-            EpisodePositionCache.EpisodePosition cached = skipEpisodePositionCache() ? null : EpisodePositionCache.get().get(
+            EpisodePositionCache.EpisodePosition cached = (matchById || skipEpisodePositionCache()) ? null : EpisodePositionCache.get().get(
                 getKey(),
                 getId(),
                 getFlag().getFlag(),

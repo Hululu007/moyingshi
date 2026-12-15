@@ -336,6 +336,11 @@ public class LoaderFailureLoggingTest {
         }
 
         @Implementation
+        protected com.github.aiyingshi.osc.tv.chaquo.Spider spider(String api, boolean trackVersion) {
+            return spider(api);
+        }
+
+        @Implementation
         protected com.github.aiyingshi.osc.tv.chaquo.Spider spider(String api) {
             return spiders.remove();
         }
@@ -344,6 +349,15 @@ public class LoaderFailureLoggingTest {
     @Implements(com.github.aiyingshi.osc.tv.quickjs.crawler.Loader.class)
     public static class JavaScriptFactory {
         static final ArrayDeque<com.github.aiyingshi.osc.tv.quickjs.crawler.Spider> spiders = new ArrayDeque<>();
+
+        @Implementation
+        protected void __constructor__() {
+        }
+
+        @Implementation
+        protected com.github.aiyingshi.osc.tv.quickjs.crawler.Spider spider(String api, DexClassLoader dex, com.github.aiyingshi.osc.tv.quickjs.utils.Module module) {
+            return spider(api, dex);
+        }
 
         @Implementation
         protected com.github.aiyingshi.osc.tv.quickjs.crawler.Spider spider(String api, DexClassLoader dex) {

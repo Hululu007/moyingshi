@@ -14,6 +14,7 @@ import androidx.viewbinding.ViewBinding;
 
 import com.github.aiyingshi.osc.tv.Product;
 import com.github.aiyingshi.osc.tv.api.config.VodConfig;
+import com.github.aiyingshi.osc.tv.bean.Filter;
 import com.github.aiyingshi.osc.tv.bean.Result;
 import com.github.aiyingshi.osc.tv.bean.Site;
 import com.github.aiyingshi.osc.tv.bean.Style;
@@ -27,10 +28,12 @@ import com.github.aiyingshi.osc.tv.ui.activity.VideoActivity;
 import com.github.aiyingshi.osc.tv.ui.adapter.VodAdapter;
 import com.github.aiyingshi.osc.tv.ui.base.BaseFragment;
 import com.github.aiyingshi.osc.tv.ui.custom.CustomScroller;
-import com.github.aiyingshi.osc.tv.utils.Notify;
 import com.github.aiyingshi.osc.tv.utils.ResUtil;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 
 public class TypeFragment extends BaseFragment implements CustomScroller.Callback, VodAdapter.OnClickListener, SwipeRefreshLayout.OnRefreshListener {
 
@@ -164,7 +167,6 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     private void setViewModel() {
         mViewModel = new ViewModelProvider(this).get(SiteViewModel.class);
         mViewModel.getResult().observe(getViewLifecycleOwner(), this::setAdapter);
-        mViewModel.getAction().observe(getViewLifecycleOwner(), result -> Notify.show(result.getMsg()));
     }
 
     private void getHome() {
@@ -210,6 +212,21 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         mBinding.recycler.smoothScrollToPosition(0);
     }
 
+    public List<Filter> getFilters() {
+        FolderFragment parent = getParent();
+        if (parent == null || parent.getType() == null) return Collections.emptyList();
+        List<Filter> filters = new ArrayList<>();
+        for (Filter filter : parent.getType().getFilters()) filters.add(copyFilter(filter));
+        return filters;
+    }
+
+    private Filter copyFilter(Filter filter) {
+        Filter copy = filter.copy();
+        Value selected = mExtends.containsKey(filter.getKey()) ? Value.create(mExtends.get(filter.getKey())) : null;
+        for (Value value : copy.getValue()) value.setSelected(value.equals(selected));
+        return copy;
+    }
+
     public void setFilter(String key, Value value) {
         if (value.isSelected()) mExtends.put(key, value.getV());
         else mExtends.remove(key);
@@ -243,7 +260,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
                 item.setSite(getSite());
                 HistoryResumeCoordinator.openSelected(requireActivity(), getHistoryResumeCid(), getHistoryResumeKey(), getHistoryResumeTargetCid(), item);
             } else {
-                VideoActivity.start(requireActivity(), getKey(), item.getId(), item.getName(), item.getPic(), isFolder() ? item.getName() : null);
+                VideoActivity.start(requireActivity(), getKey(), item, isFolder() ? item.getName() : null);
             }
         }
     }

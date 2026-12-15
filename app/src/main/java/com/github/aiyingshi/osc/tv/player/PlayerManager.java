@@ -284,7 +284,6 @@ public class PlayerManager implements ParseCallback {
     private LiveDanmakuWebSocketSession liveDanmakuSession;
     private SpiderDanmakuSession spiderDanmakuSession;
     private PlayerEngine engine;
-    private VideoSize videoSize;
     private ParseJob parseJob;
     private PlaySpec spec;
     private ProxyStreamRegistration multiThreadProxyRegistration;
@@ -999,11 +998,13 @@ public class PlayerManager implements ParseCallback {
     }
 
     public int getVideoWidth() {
-        return videoSize == null ? 0 : videoSize.width;
+        VideoSize size = player == null ? null : player.getVideoSize();
+        return size == null ? 0 : size.width;
     }
 
     public int getVideoHeight() {
-        return videoSize == null ? 0 : videoSize.height;
+        VideoSize size = player == null ? null : player.getVideoSize();
+        return size == null ? 0 : size.height;
     }
 
     public long getPosition() {
@@ -6269,7 +6270,6 @@ public void resetTrack(int type) {
         boolean wasPlayWhenReady = player.getPlayWhenReady();
         prepareSeq++;
         App.removeCallbacks(runnable);
-        videoSize = null;
         initTrack = false;
         rebuildPlayer();
         playWhenReady = wasPlayWhenReady;
@@ -6307,7 +6307,6 @@ public void resetTrack(int type) {
             effectiveSurfaceDirectOverride = false;
         }
         mpv.setSurfaceDirectOverride(effectiveSurfaceDirectOverride);
-        videoSize = null;
         initTrack = false;
         rebuildPlayer();
         playWhenReady = wasPlayWhenReady;
@@ -6969,6 +6968,7 @@ public void resetTrack(int type) {
         resetKnownDuration();
         clearPendingSubtitleApply();
         prepareIjkRuntimeForUserPlayback();
+        stopParse();
         clearPendingSwitchRestore();
         clearDanmaku("start");
         pendingInitialStartPositionMs = positionMs > 0 ? positionMs : C.TIME_UNSET;
@@ -9895,7 +9895,6 @@ public void resetTrack(int type) {
 
         @Override
         public void onVideoSizeChanged(@NonNull VideoSize size) {
-            videoSize = size;
             publishPlaybackAutoContext(true);
             publishPlaybackTelemetry();
             applyLutForCurrentItem();
