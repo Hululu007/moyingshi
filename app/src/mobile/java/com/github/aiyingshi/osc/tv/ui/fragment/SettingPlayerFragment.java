@@ -582,7 +582,6 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
         if (mBinding != null) mBinding.subtitleServicesText.setText(getString(R.string.subtitle_service_summary, SubtitleServiceSetting.getReadyOptions().size()));
     }
 
-    @Override
     private void updateTranslationServicesText() {
         if (mBinding != null) mBinding.translationServicesText.setText(getString(R.string.translation_services_summary, SubtitleTranslationSetting.getReadyConfigs().size()));
     }
