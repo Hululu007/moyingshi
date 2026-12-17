@@ -145,6 +145,7 @@ import com.github.aiyingshi.osc.tv.ui.custom.PlayerOsdController;
 import com.github.aiyingshi.osc.tv.ui.custom.SpaceItemDecoration;
 import com.github.aiyingshi.osc.tv.ui.dialog.CodecCapabilityDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.PlaybackSpeedDialog;
+import com.github.aiyingshi.osc.tv.ui.dialog.PlayerSheetLayout;
 import com.github.aiyingshi.osc.tv.ui.dialog.ContentDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.AdRuleEditDialog;
 import com.github.aiyingshi.osc.tv.ui.dialog.DanmakuDialog;
@@ -13427,16 +13428,9 @@ private void showLyricsSearchSheetDialog(BottomSheetDialog dialog) {
             if (sheet == null) return;
             sheet.setBackgroundColor(Color.TRANSPARENT);
             int height = audioDrawerHeight();
-            ViewGroup.LayoutParams params = sheet.getLayoutParams();
-            params.height = height;
-            sheet.setLayoutParams(params);
             BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(sheet);
-            behavior.setFitToContents(false);
-            behavior.setExpandedOffset(Math.max(0, ResUtil.getScreenHeight(this) - height));
-            behavior.setPeekHeight(height);
-            behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
-            behavior.setSkipCollapsed(true);
             behavior.setDraggable(false);
+            PlayerSheetLayout.expandWithinParent(sheet, behavior, height);
             hideSystemBarsForAudioSheet(dialog);
         });
         dialog.show();
@@ -13461,7 +13455,6 @@ private void showAudioDrawerSheet(BottomSheetDialog dialog, boolean atStart) {
             int bottomMargin = audioDrawerBottomMargin();
             ViewGroup.LayoutParams raw = sheet.getLayoutParams();
             raw.width = audioDrawerWidth();
-            raw.height = height;
             if (raw instanceof CoordinatorLayout.LayoutParams params) {
                 params.gravity = (atStart ? Gravity.START : Gravity.END) | Gravity.BOTTOM;
                 params.setMargins(atStart ? ResUtil.dp2px(16) : 0, mStatusBarInset + ResUtil.dp2px(16), atStart ? 0 : ResUtil.dp2px(16), bottomMargin);
@@ -13470,12 +13463,8 @@ private void showAudioDrawerSheet(BottomSheetDialog dialog, boolean atStart) {
             }
             sheet.setLayoutParams(raw);
             BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(sheet);
-            behavior.setFitToContents(false);
-            behavior.setExpandedOffset(Math.max(0, ResUtil.getScreenHeight(this) - height - bottomMargin));
-            behavior.setPeekHeight(height);
-            behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
-            behavior.setSkipCollapsed(true);
             behavior.setDraggable(false);
+            PlayerSheetLayout.expandWithinParent(sheet, behavior, height);
             hideSystemBarsForAudioSheet(dialog);
         });
         dialog.show();
