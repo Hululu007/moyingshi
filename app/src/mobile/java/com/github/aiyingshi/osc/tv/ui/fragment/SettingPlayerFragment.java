@@ -583,11 +583,6 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
     }
 
     @Override
-    public void onResume() {
-        super.onResume();
-        updateTranslationServicesText();
-    }
-
     private void updateTranslationServicesText() {
         if (mBinding != null) mBinding.translationServicesText.setText(getString(R.string.translation_services_summary, SubtitleTranslationSetting.getReadyConfigs().size()));
     }
@@ -645,6 +640,7 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
         super.onResume();
         // 从模块页回来时刷新：LUT 开关可能刚被拨过，行显隐要当场跟上。
         initView();
+        updateTranslationServicesText();
     }
 
     @Override
