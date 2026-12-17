@@ -61,6 +61,8 @@ import com.github.aiyingshi.osc.tv.player.mpv.MpvConfigStore;
 import com.github.aiyingshi.osc.tv.player.mpv.MpvNetworkRecoveryPolicy;
 import com.github.aiyingshi.osc.tv.player.mpv.MpvSubtitleStylePolicy;
 import com.github.aiyingshi.osc.tv.player.mpv.PlaybackRecoveryMonitor;
+import com.github.aiyingshi.osc.tv.player.subtitle.SubtitleSelection;
+import com.github.aiyingshi.osc.tv.player.subtitle.SubtitleSource;
 import com.github.aiyingshi.osc.tv.setting.PlayerSetting;
 import com.github.aiyingshi.osc.tv.setting.PlaybackPerformanceCatalog;
 import com.github.aiyingshi.osc.tv.setting.PlaybackPerformanceSetting;
@@ -395,7 +397,18 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     private boolean initialTrackSelectionGateActive;
     private String initialSubtitleTrackId;
     private final Map<String, String> loadedExternalSubtitleIds = new java.util.LinkedHashMap<>();
+    private final SubtitleSources subtitleSources = new SubtitleSources();
     private long pendingSubtitleGeneration;
+    private static final String SUB_TEXT_PROPERTY = "sub-text";
+    private static final String SECONDARY_SUB_TEXT_PROPERTY = "secondary-sub-text";
+    private volatile String currentPrimarySubtitleText = "";
+    private volatile String currentSecondarySubtitleText = "";
+    private final AtomicLong primarySubtitleTextGeneration = new AtomicLong();
+    private final AtomicLong secondarySubtitleTextGeneration = new AtomicLong();
+    @Nullable private volatile Consumer<String> primarySubtitleTextListener;
+    @Nullable private volatile Consumer<String> secondarySubtitleTextListener;
+    private boolean primarySubtitleTextObserved;
+    private boolean secondarySubtitleTextObserved;
     private boolean pendingOsdSurfaceAttach;
     private volatile long pendingOsdSurfaceRequestId;
     private long pendingSurfaceLoadGeneration = C.INDEX_UNSET;
@@ -586,6 +599,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         if (subtitleDiagnosticFile != null && subtitleDiagnosticFile.length() > 2 * 1024 * 1024) subtitleDiagnosticFile.delete();
         playbackParameters = PlaybackParameters.DEFAULT;
         loadedExternalSubtitleIds.clear();
+        subtitleSources.clear();
         pendingSubtitleGeneration++;
         currentTracks = Tracks.EMPTY;
         selectedVideoTrackDiagnostics = VideoTrackDiagnostics.empty();
@@ -661,6 +675,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
 
     @Override
     protected ListenableFuture<?> handleSetMediaItems(List<MediaItem> mediaItems, int startIndex, long startPositionMs) {
+        clearSubtitleText();
         cancelProtectedVod();
         clearVodQueueEventFence();
         restoreHlsAdBoundary();
@@ -690,6 +705,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         resetCacheState();
         propertyCache.clear();
         loadedExternalSubtitleIds.clear();
+        subtitleSources.clear();
         pendingSubtitleGeneration++;
         currentTracks = Tracks.EMPTY;
         selectedVideoTrackDiagnostics = VideoTrackDiagnostics.empty();
@@ -761,6 +777,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             mediaItem = null;
             invalidateState();
         } else {
+            clearSubtitleText();
             mediaItem = mediaItems.get(0);
         }
         return Futures.immediateVoidFuture();
@@ -814,6 +831,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     protected ListenableFuture<?> handleStop() {
         diagnostics.end(MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_STOP, 0);
         loadedExternalSubtitleIds.clear();
+        subtitleSources.clear();
         pendingSubtitleGeneration++;
         stopInternal(true);
         stopMainThreadWatchdog();
@@ -826,6 +844,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         prepareTerminalRelease();
         released = true;
         loadedExternalSubtitleIds.clear();
+        subtitleSources.clear();
         pendingSubtitleGeneration++;
         startMainThreadWatchdog();
         videoSizeProbeListener = null;
@@ -844,6 +863,8 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         } finally {
             discMenuStateListeners.clear();
             customButtonStateListeners.clear();
+            primarySubtitleTextListener = null;
+            secondarySubtitleTextListener = null;
             stopMainThreadWatchdog();
         }
         return Futures.immediateVoidFuture();
@@ -2480,6 +2501,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 cachedPositionMs = 0;
                 cachedDurationMs = C.TIME_UNSET;
                 loadedExternalSubtitleIds.clear();
+                subtitleSources.clear();
                 pendingSubtitleGeneration++;
                 currentTracks = Tracks.EMPTY;
                 resetVideoMetadataCache();
@@ -2700,6 +2722,8 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     private void observeProperties() {
         observedPropertyNames.clear();
         propertyCache.clear();
+        primarySubtitleTextObserved = false;
+        secondarySubtitleTextObserved = false;
         for (String property : new String[]{"mpv-version", "ffmpeg-version", "options/msg-level", "hwdec", "hwdec-interop",
                 "video-codec", "audio-codec", "current-tracks/video/decoder", "current-tracks/video/codec-profile",
                 "audio-params/channels", "audio-out-params/channels", "video-dec-params/pixelformat", "video-params/pixelformat",
@@ -2808,6 +2832,14 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         observe("disc-menu-active", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
         observe(MpvConfigStore.CUSTOM_BUTTON_STATE_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_STRING);
         observe(VOD_QUEUE_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_STRING);
+        if (primarySubtitleTextListener != null) {
+            primarySubtitleTextObserved = true;
+            observe(SUB_TEXT_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_STRING);
+        }
+        if (secondarySubtitleTextListener != null) {
+            secondarySubtitleTextObserved = true;
+            observe(SECONDARY_SUB_TEXT_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_STRING);
+        }
     }
 
     private void observeTrackProperties(int count) {
@@ -2841,6 +2873,20 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     }
 
     private void dispatchProperty(String property, @Nullable Object value) {
+        if (SUB_TEXT_PROPERTY.equals(property) || SECONDARY_SUB_TEXT_PROPERTY.equals(property)) {
+            boolean secondary = SECONDARY_SUB_TEXT_PROPERTY.equals(property);
+            Consumer<String> listener = secondary ? secondarySubtitleTextListener : primarySubtitleTextListener;
+            if (listener == null) return;
+            AtomicLong generationCounter = secondary ? secondarySubtitleTextGeneration : primarySubtitleTextGeneration;
+            long generation = generationCounter.get();
+            PropertyUpdate update = new PropertyUpdate(propertyGeneration.get(), value, 0L);
+            postToMain(() -> {
+                if (generation != generationCounter.get()
+                        || listener != (secondary ? secondarySubtitleTextListener : primarySubtitleTextListener)) return;
+                applyPropertyUpdate(property, update);
+            });
+            return;
+        }
         boolean evidenceClock = VOD_QUEUE_PROPERTY.equals(property) || isTimePositionProperty(property)
                 || "video-frame-submitted".equals(property);
         PropertyUpdate update = new PropertyUpdate(propertyGeneration.get(), value, evidenceClock ? System.nanoTime() : 0L);
@@ -3224,7 +3270,24 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             }
             // Native clears vid after decoder-init failure; that is not user intent.
             case "vid" -> scheduleTrackRefresh(property);
-            case "aid", "sid", "secondary-sid", "sub-visibility", "current-tracks/video/id", "current-tracks/audio/id", "current-tracks/sub/id", "current-tracks/sub2/id" -> scheduleTrackRefresh(property);
+            case "aid", "current-tracks/video/id", "current-tracks/audio/id", "current-tracks/sub/id", "current-tracks/sub2/id" -> scheduleTrackRefresh(property);
+            case "sid" -> {
+                if ("no".equals(value)) updateSubtitleText(false, "");
+                scheduleTrackRefresh(property);
+            }
+            case "secondary-sid" -> {
+                if ("no".equals(value)) updateSubtitleText(true, "");
+                scheduleTrackRefresh(property);
+            }
+            case "sub-visibility" -> {
+                if (Boolean.FALSE.equals(value)) {
+                    updateSubtitleText(false, "");
+                    updateSubtitleText(true, "");
+                }
+                scheduleTrackRefresh(property);
+            }
+            case SUB_TEXT_PROPERTY -> updateSubtitleText(false, value instanceof String text ? text : "");
+            case SECONDARY_SUB_TEXT_PROPERTY -> updateSubtitleText(true, value instanceof String text ? text : "");
             case "chapter" -> {
                 if (value instanceof Number number) currentChapter = number.intValue();
                 if (!shouldDeferStartupMetadataRefresh()) scheduleChapterRefresh();
@@ -3514,6 +3577,8 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 mediaReplacementCoordinator.onStartFile();
                 mainHandler.removeCallbacks(mediaReplacementStopTimeoutRunnable);
                 loadStarted = true;
+                subtitleSources.clear();
+                clearSubtitleText();
                 pendingQueuedSubtitles = false;
                 playbackState = Player.STATE_BUFFERING;
                 loading = true;
@@ -3720,6 +3785,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         }
         // The file is over however this ends, so no seek inside it can still resolve.
         endSeekBuffering("end-file");
+        clearSubtitleText();
         lastEndFileReason = reason;
         lastEndFileError = error;
         lastEndFileErrorText = errorText;
@@ -4000,6 +4066,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         long generation = ++pendingSubtitleGeneration;
         String existingId = findLoadedExternalSubtitleId(path);
         if (!TextUtils.isEmpty(existingId)) {
+            subtitleSources.remember(path, subtitle);
             safeSetPropertyBoolean("sub-visibility", true);
             setMpvTrack(C.TRACK_TYPE_TEXT, existingId);
             syncOsdSurfaceRequirementFromMpv();
@@ -4016,6 +4083,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             deliverSubtitleAddition(generation, onCompleted, false);
             return true;
         }
+        subtitleSources.remember(path, subtitle);
         safeSetPropertyBoolean("sub-visibility", true);
         syncOsdSurfaceRequirementFromMpv();
         refreshTracks();
@@ -4093,6 +4161,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                     java.util.Set<String> beforeIds = collectSubtitleTrackIds();
                     int result = mpvCommand(buildSubAddCommand(path, sub, select));
                     if (result >= 0) {
+                        subtitleSources.remember(path, sub);
                         added++;
                         if (select) selectedForced = true;
                         String addedId = resolveAddedSubtitleTrackId(beforeIds);
@@ -4114,6 +4183,136 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         if (added > 0) {
             if (config != null && config.deferStartupTrackRefresh() && !playbackRestarted) scheduleTrackRefresh("sub-add");
             else refreshTracks();
+        }
+    }
+
+    public SubtitleSelection getSubtitleSelection(String playbackId, long revision) {
+        if (!fileLoaded || released || stopping) return new SubtitleSelection(this, playbackId, revision, null, null);
+        return subtitleSources.selection(this, playbackId, revision, propertySnapshot);
+    }
+
+    public String getCurrentSubtitleText(boolean secondary) {
+        if (released || stopping) return "";
+        return secondary ? currentSecondarySubtitleText : currentPrimarySubtitleText;
+    }
+
+    public void observeSubtitleText(boolean secondary, @Nullable Consumer<String> listener) {
+        if (secondary) {
+            secondarySubtitleTextGeneration.incrementAndGet();
+            secondarySubtitleTextListener = listener;
+            if (listener == null) {
+                currentSecondarySubtitleText = "";
+                return;
+            }
+            if (initialized && !released && !secondarySubtitleTextObserved) {
+                secondarySubtitleTextObserved = true;
+                observe(SECONDARY_SUB_TEXT_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_STRING);
+            }
+        } else {
+            primarySubtitleTextGeneration.incrementAndGet();
+            primarySubtitleTextListener = listener;
+            if (listener == null) {
+                currentPrimarySubtitleText = "";
+                return;
+            }
+            if (initialized && !released && !primarySubtitleTextObserved) {
+                primarySubtitleTextObserved = true;
+                observe(SUB_TEXT_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_STRING);
+            }
+        }
+    }
+
+    private void updateSubtitleText(boolean secondary, @Nullable String raw) {
+        if (released || stopping) return;
+        String text = raw == null ? "" : raw.trim();
+        if (secondary) {
+            if (text.equals(currentSecondarySubtitleText)) return;
+            currentSecondarySubtitleText = text;
+            Consumer<String> listener = secondarySubtitleTextListener;
+            if (listener != null) listener.accept(text);
+        } else {
+            if (text.equals(currentPrimarySubtitleText)) return;
+            currentPrimarySubtitleText = text;
+            Consumer<String> listener = primarySubtitleTextListener;
+            if (listener != null) listener.accept(text);
+        }
+    }
+
+    private void clearSubtitleText() {
+        primarySubtitleTextGeneration.incrementAndGet();
+        secondarySubtitleTextGeneration.incrementAndGet();
+        currentPrimarySubtitleText = "";
+        currentSecondarySubtitleText = "";
+        Consumer<String> primary = primarySubtitleTextListener;
+        Consumer<String> secondary = secondarySubtitleTextListener;
+        if (primary == null && secondary == null) return;
+        postToMain(() -> {
+            if (primary != null && primary == primarySubtitleTextListener) primary.accept("");
+            if (secondary != null && secondary == secondarySubtitleTextListener) secondary.accept("");
+        });
+    }
+
+    static final class SubtitleSources {
+        private final Map<String, MediaItem.SubtitleConfiguration> configs = new LinkedHashMap<>();
+
+        void remember(String path, MediaItem.SubtitleConfiguration config) {
+            configs.put(pathKey(path), config);
+        }
+
+        void clear() {
+            configs.clear();
+        }
+
+        SubtitleSelection selection(Object player, String playbackId, long revision, MpvPropertySnapshot snapshot) {
+            String primary = selectedId(snapshot, "sid", "current-tracks/sub/id");
+            String secondary = selectedId(snapshot, "secondary-sid", "current-tracks/sub2/id");
+            if (primary != null && primary.equals(secondary)) {
+                return new SubtitleSelection(player, playbackId, revision, null, null);
+            }
+            return new SubtitleSelection(player, playbackId, revision, source(snapshot, primary), source(snapshot, secondary));
+        }
+
+        @Nullable
+        private static String selectedId(MpvPropertySnapshot snapshot, String option, String current) {
+            String choice = snapshot.string(option);
+            if ("no".equals(choice)) return null;
+            String id = snapshot.string(current);
+            if (TextUtils.isEmpty(id)) id = choice;
+            return TextUtils.isEmpty(id) || !TextUtils.isDigitsOnly(id) ? null : id;
+        }
+
+        @Nullable
+        private SubtitleSource source(MpvPropertySnapshot snapshot, @Nullable String id) {
+            if (id == null) return null;
+            String match = null;
+            int count = snapshot.integer("track-list/count");
+            for (int i = 0; i < count; i++) {
+                String prefix = "track-list/" + i + "/";
+                if (!id.equals(snapshot.string(prefix + "id")) || !"sub".equals(snapshot.string(prefix + "type"))) continue;
+                if (match != null || !Boolean.TRUE.equals(snapshot.flag(prefix + "external"))) return null;
+                match = prefix;
+            }
+            if (match == null) return null;
+            String path = snapshot.string(match + "external-filename");
+            if (path == null || path.trim().isEmpty()) return null;
+            MediaItem.SubtitleConfiguration config = configs.get(pathKey(path));
+            // A playable fd:// is only valid for libmpv; the reader needs the original content URI.
+            if (config == null && path.startsWith("fd://")) return null;
+            Uri uri = config == null ? Uri.parse(path) : config.uri;
+            String mime = config == null ? null : config.mimeType;
+            if (uri.toString().trim().isEmpty()) return null;
+            if (mime == null || mime.trim().isEmpty() || MimeTypes.APPLICATION_MEDIA3_CUES.equals(mime)) {
+                String codec = snapshot.string(match + "codec");
+                if (TextUtils.isEmpty(codec)) return null;
+                mime = subtitleMimeType(codec.toLowerCase(Locale.US));
+                if (MimeTypes.APPLICATION_MEDIA3_CUES.equals(mime)) return null;
+            }
+            String label = config == null ? snapshot.string(match + "title") : config.label;
+            return new SubtitleSource(uri, mime, label);
+        }
+
+        private static String pathKey(String path) {
+            return path.startsWith("file://") ? Uri.parse(path).getPath() : path;
         }
     }
 
@@ -4912,6 +5111,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         currentChapter = C.INDEX_UNSET;
         resetFailureSignals();
         hlsProxy.clear();
+        clearSubtitleText();
         mainHandler.removeCallbacks(endFileValidationRunnable);
         mainHandler.removeCallbacks(loadStartRetryRunnable);
         if (resetState) playbackState = Player.STATE_IDLE;
@@ -4970,6 +5170,8 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             initialized = false;
             observedPropertyNames.clear();
             propertyCache.clear();
+            primarySubtitleTextObserved = false;
+            secondarySubtitleTextObserved = false;
             setCustomButtonStates("");
             autoHlsBitrateState.onNativeContextReleased();
             surfaceAttached = false;
@@ -6709,18 +6911,20 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         return C.TRACK_TYPE_UNKNOWN;
     }
 
+    private static String subtitleMimeType(String codec) {
+        if (codec.contains("pgs") || codec.contains("hdmv")) return MimeTypes.APPLICATION_PGS;
+        if (codec.contains("dvd") || codec.contains("vobsub")) return MimeTypes.APPLICATION_VOBSUB;
+        if (codec.contains("dvb")) return MimeTypes.APPLICATION_DVBSUBS;
+        if (codec.contains("ass") || codec.contains("ssa")) return MimeTypes.TEXT_SSA;
+        if (codec.contains("webvtt") || codec.contains("vtt")) return MimeTypes.TEXT_VTT;
+        if (codec.contains("srt") || codec.contains("subrip")) return MimeTypes.APPLICATION_SUBRIP;
+        if (codec.contains("ttml")) return MimeTypes.APPLICATION_TTML;
+        return TextUtils.isEmpty(codec) ? MimeTypes.TEXT_UNKNOWN : MimeTypes.BASE_TYPE_TEXT + "/" + codec;
+    }
+
     private String sampleMimeType(TrackInfo info) {
         String codec = info.codec == null ? "" : info.codec.toLowerCase(Locale.US);
-        if (info.type == C.TRACK_TYPE_TEXT) {
-            if (codec.contains("pgs") || codec.contains("hdmv")) return MimeTypes.APPLICATION_PGS;
-            if (codec.contains("dvd") || codec.contains("vobsub")) return MimeTypes.APPLICATION_VOBSUB;
-            if (codec.contains("dvb")) return MimeTypes.APPLICATION_DVBSUBS;
-            if (codec.contains("ass") || codec.contains("ssa")) return MimeTypes.TEXT_SSA;
-            if (codec.contains("webvtt") || codec.contains("vtt")) return MimeTypes.TEXT_VTT;
-            if (codec.contains("srt") || codec.contains("subrip")) return MimeTypes.APPLICATION_SUBRIP;
-            if (codec.contains("ttml")) return MimeTypes.APPLICATION_TTML;
-            return TextUtils.isEmpty(codec) ? MimeTypes.TEXT_UNKNOWN : MimeTypes.BASE_TYPE_TEXT + "/" + codec;
-        }
+        if (info.type == C.TRACK_TYPE_TEXT) return subtitleMimeType(codec);
         if (info.type == C.TRACK_TYPE_AUDIO) {
             return audioSampleMimeType(codec);
         }

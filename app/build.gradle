@@ -94,6 +94,8 @@ android {
             // 上游 62afa707b 的修复正是第 135 版 6 个弹幕 Robolectric 测试类全挂的根因，
             // 故撤掉当时的 6 类排除，恢复全量测试。
             systemProperty 'robolectric.conscryptMode', 'OFF'
+            systemProperty 'robolectric.dependency.repo.url', System.getProperty('robolectric.dependency.repo.url',
+                    'https://maven-central.storage-download.googleapis.com/maven2/')
         }
     }
 
