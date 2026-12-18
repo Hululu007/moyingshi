@@ -145,6 +145,7 @@ public class SettingEnhanceFragment extends BaseFragment {
         mBinding.oneKeySync.setOnClickListener(v -> OneKeySyncDialog.create().show(requireActivity()));
         mBinding.webdavSync.setOnClickListener(v -> WebDavSyncDialog.create().show(requireActivity()));
         mBinding.lanMesh.setOnClickListener(v -> LanMeshDialog.show(requireActivity(), this::setText));
+        mBinding.watchTogether.setOnClickListener(this::setWatchTogether);
         mBinding.pluginManager.setOnClickListener(view -> PluginManagerActivity.start(requireActivity()));
         // SMB 浏览是实验能力：默认关闭，长按本行切换开关，开启后点击进入浏览页。
         mBinding.smbBrowser.setOnClickListener(view -> {
@@ -176,6 +177,7 @@ public class SettingEnhanceFragment extends BaseFragment {
                 mBinding.oneKeySync,
                 mBinding.webdavSync,
                 mBinding.lanMesh,
+                mBinding.watchTogether,
                 mBinding.loginState,
                 mBinding.shellProxy,
                 mBinding.shellProxyConfig,
@@ -231,6 +233,7 @@ public class SettingEnhanceFragment extends BaseFragment {
         safeSet("smbBrowser", mBinding.smbBrowserText, () -> getString(Setting.isSmbBrowserEnabled() ? R.string.setting_enable : R.string.setting_disable));
         safeSet("remoteTrust", mBinding.remoteTrustText, () -> RemoteStore.summary(requireContext()));
         safeSet("lanMesh", mBinding.lanMeshText, () -> LanMeshDialog.summary(requireContext()));
+        safeSet("watchTogether", mBinding.watchTogetherText, () -> getSwitch(Setting.isWatchTogether()));
         safeSet("gitCloud", mBinding.gitCloudText, () -> getString(R.string.git_cloud_account_count, GitCloudAccountStore.list().size()));
         safeSet("pluginManager", mBinding.pluginManagerText, () -> getString(R.string.plugin_manager_entry_count, PluginSourceConfig.get().entries().size()));
         setShellProxyText();
@@ -370,6 +373,12 @@ public class SettingEnhanceFragment extends BaseFragment {
     private void setDiceEntry(View view) {
         Setting.putDiceEntry(!Setting.isDiceEntry());
         setSummary(mBinding.diceEntryText, getSwitch(Setting.isDiceEntry()));
+    }
+
+    private void setWatchTogether(View view) {
+        Setting.putWatchTogether(!Setting.isWatchTogether());
+        setSummary(mBinding.watchTogetherText, getSwitch(Setting.isWatchTogether()));
+        Notify.show(Setting.isWatchTogether() ? R.string.watch_enabled_hint : R.string.watch_disabled_hint);
     }
 
     /** 首页组件区开关（B5）：点行切换，默认关；开则首页显示 Bangumi/豆瓣/Mikan/TMDB 推荐行。 */

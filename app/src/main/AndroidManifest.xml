@@ -130,6 +130,12 @@
             android:theme="@style/Theme.App.Lab" />
 
         <activity
+            android:name=".watch.WatchRoomActivity"
+            android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:theme="@style/Theme.App.Lab" />
+
+        <activity
             android:name=".module.ModuleActivity"
             android:exported="false"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />

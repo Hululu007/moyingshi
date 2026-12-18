@@ -112,6 +112,22 @@ public class SettingEnhanceActivity extends BaseActivity {
         mBinding.loginState.setOnClickListener(view -> LoginStateLearnDialog.show(this, this::setText));
         mBinding.oneKeySync.setOnClickListener(v -> OneKeySyncDialog.create().show(this));
         mBinding.lanMesh.setOnClickListener(v -> LanMeshDialog.show(this, this::setText));
+        // 一起看（TV 客人模式）：关时点击开启，开时点击填房号进房，长按开关。
+        mBinding.watchTogether.setOnClickListener(v -> {
+            if (!Setting.isWatchTogether()) {
+                Setting.putWatchTogether(true);
+                setText();
+                Notify.show(R.string.watch_tv_hint);
+            } else {
+                com.github.aiyingshi.osc.tv.watch.WatchEntryDialog.show(this, null);
+            }
+        });
+        mBinding.watchTogether.setOnLongClickListener(v -> {
+            Setting.putWatchTogether(!Setting.isWatchTogether());
+            setText();
+            Notify.show(Setting.isWatchTogether() ? R.string.watch_tv_hint : R.string.watch_disabled_hint);
+            return true;
+        });
         mBinding.pluginManager.setOnClickListener(view -> PluginManagerActivity.start(this));
         // SMB 浏览是实验能力：默认关闭，长按本行切换开关，开启后点击进入浏览页。
         mBinding.smbBrowser.setOnClickListener(view -> {
@@ -140,6 +156,7 @@ public class SettingEnhanceActivity extends BaseActivity {
                 mBinding.oneKeySync,
                 mBinding.webdavSync,
                 mBinding.lanMesh,
+                mBinding.watchTogether,
                 mBinding.loginState,
                 mBinding.shellProxy,
                 mBinding.shellProxyConfig,
@@ -181,6 +198,7 @@ public class SettingEnhanceActivity extends BaseActivity {
         safeSet("managePage", mBinding.managePageText, () -> getString(R.string.manage_page_web));
         safeSet("remoteTrust", mBinding.remoteTrustText, () -> RemoteStore.summary(this));
         safeSet("lanMesh", mBinding.lanMeshText, () -> LanMeshDialog.summary(this));
+        safeSet("watchTogether", mBinding.watchTogetherText, () -> getSwitch(Setting.isWatchTogether()) + (Setting.isWatchTogether() ? " · " + getString(R.string.watch_join) : ""));
         safeSet("gitCloud", mBinding.gitCloudText, () -> getString(R.string.git_cloud_account_count, GitCloudAccountStore.list().size()));
         safeSet("pluginManager", mBinding.pluginManagerText, () -> getString(R.string.plugin_manager_entry_count, PluginSourceConfig.get().entries().size()));
         safeSet("smbBrowser", mBinding.smbBrowserText, () -> getString(Setting.isSmbBrowserEnabled() ? R.string.setting_enable : R.string.setting_disable));

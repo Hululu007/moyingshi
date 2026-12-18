@@ -811,6 +811,23 @@ public class Setting {
         Prefers.put("dice_entry", value);
     }
 
+    /** 一起看开关：默认关；开则播放页操作行显示一起看入口，TV 增强设置可进房。 */
+    public static boolean isWatchTogether() {
+        return Prefers.getBoolean("watch_together", false);
+    }
+
+    public static void putWatchTogether(boolean value) {
+        Prefers.put("watch_together", value);
+    }
+
+    public static String getWatchNickname() {
+        return Prefers.getString("watch_nickname", "");
+    }
+
+    public static void putWatchNickname(String value) {
+        Prefers.put("watch_nickname", value == null ? "" : value);
+    }
+
     public static void logDebugEnvironment(String reason) {
         boolean hardwareAccelerated = (App.get().getApplicationInfo().flags & ApplicationInfo.FLAG_HARDWARE_ACCELERATED) != 0;
         DebugLogStore.event(new com.github.catvod.crawler.diagnostics.DiagnosticEvent("env.device", "none", "process", 0, 0)

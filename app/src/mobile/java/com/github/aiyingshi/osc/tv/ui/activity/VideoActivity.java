@@ -1975,6 +1975,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (mBinding.following != null) mBinding.following.setOnClickListener(view -> onFollowing());
         mBinding.search.setOnClickListener(view -> onSearch());
         mBinding.castAction.setOnClickListener(guarded(this::onCast));
+        if (mBinding.watchAction != null) mBinding.watchAction.setOnClickListener(view -> onWatchTogether());
+        refreshWatchEntry();
         mBinding.settingAction.setOnClickListener(view -> onSetting());
         mBinding.actor.setOnClickListener(view -> onActor());
         mBinding.content.setOnClickListener(view -> onContent());
@@ -4913,6 +4915,45 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void onInfo() {
         InfoDialog.create().title(mBinding.control.title.getText()).headers(player().getHeaders()).url(player().getUrl()).show(this);
+    }
+
+    /** 一起看入口：开关开才显示（设置 → 增强功能 → 一起看）。 */
+    private void refreshWatchEntry() {
+        if (mBinding != null && mBinding.watchAction != null) {
+            mBinding.watchAction.setVisibility(Setting.isWatchTogether() ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void onWatchTogether() {
+        if (player() == null || player().isEmpty() || TextUtils.isEmpty(player().getUrl())) {
+            Notify.show(R.string.watch_not_ready);
+            return;
+        }
+        com.github.aiyingshi.osc.tv.watch.WatchRoomActivity.CreateParams params =
+                new com.github.aiyingshi.osc.tv.watch.WatchRoomActivity.CreateParams();
+        params.title = mBinding.name.getText() == null ? "" : mBinding.name.getText().toString();
+        params.url = player().getUrl();
+        if (player().getHeaders() != null) params.headers = new java.util.HashMap<>(player().getHeaders());
+        params.pos = Math.max(0, player().getPosition());
+        params.siteKey = getKey();
+        Flag flag = getFlag();
+        if (flag != null) {
+            params.flag = flag.getFlag() == null ? "" : flag.getFlag();
+            java.util.List<Episode> episodes = flag.getEpisodes();
+            if (episodes != null) {
+                for (int i = 0; i < episodes.size(); i++) {
+                    Episode episode = episodes.get(i);
+                    params.episodeNames.add(episode.getName());
+                    params.episodeUrls.add(episode.getUrl() == null ? "" : episode.getUrl());
+                    if (episode.isSelected()) {
+                        params.epIndex = i;
+                        params.epName = episode.getName();
+                    }
+                }
+            }
+        }
+        if (player().isPlaying()) player().pause();
+        com.github.aiyingshi.osc.tv.watch.WatchEntryDialog.show(this, params);
     }
 
     private void onKeep() {
@@ -11265,6 +11306,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         syncLyricsPlaybackState();
         syncKaraokePosition();
         refreshDownloadButton();
+        refreshWatchEntry();
     }
 
 

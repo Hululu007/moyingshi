@@ -730,6 +730,14 @@
                             app:drawableTopCompat="@drawable/ic_control_cast_shadow" />
 
                         <com.google.android.material.textview.MaterialTextView
+                            android:id="@+id/watchAction"
+                            style="@style/VideoActionButton"
+                            android:layout_marginEnd="8dp"
+                            android:visibility="gone"
+                            android:text="@string/watch_entry"
+                            app:drawableTopCompat="@drawable/ic_watch_together_shadow" />
+
+                        <com.google.android.material.textview.MaterialTextView
                             android:id="@+id/settingAction"
                             style="@style/VideoActionButton"
                             android:text="@string/nav_setting"
