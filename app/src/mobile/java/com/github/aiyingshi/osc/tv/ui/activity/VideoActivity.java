@@ -2785,27 +2785,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (item != null) mTmdbUIAdapter.prefetch(item);
     }
 
-    private boolean advancePreparedNext() {
-        if (mVodEpisodeQueue.hasExplicitRequest()) return true;
-        var target = nextEpisodePreloadTarget();
-        if (target == null || !canCommitVodEpisodeQueue(target)) return false;
-        var owner = player();
-        Episode next = getAdjacentEpisode(1);
-        if (next == null) return false;
-        var metadata = buildMetadata().buildUpon().setSubtitle(next.getName()).build();
-        if (mVodEpisodeQueue.advanceExplicit(owner, target, null, metadata)) return true;
-        long now = android.os.SystemClock.elapsedRealtime();
-        var draft = mNextEpisodePreload.takePlaylistResult(owner.getPlayer(), target, now);
-        if (draft != null) {
-            try { return mVodEpisodeQueue.advanceExplicit(owner, target, draft, metadata); }
-            finally { draft.closeUnused(); }
-        }
-        if (!owner.isMpv()) return false;
-        var raw = mNextEpisodePreload.takeRawPrepared(owner.getPlayer(), target, now);
-        return mVodEpisodeQueue.projectExplicitMpv(owner, target, raw, metadata, () -> checkNext(true));
-    }
-
     private final NextEpisodePreload mNextEpisodePreload = new NextEpisodePreload();
+    private Result mApplyingOffsetPreloadResult;
     private final com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue mVodEpisodeQueue =
             new com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue(this::canCommitVodEpisodeQueue,
                     this::saveVodQueuePredecessor, this::applyVodEpisodeQueue, this::fallbackVodEpisodeQueue);
@@ -2843,14 +2824,87 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         var draft = canCommitVodEpisodeQueue(target) ? mNextEpisodePreload.peekPlaylistResult(nativePlayer, target, now) : null;
         mVodEpisodeQueue.offer(owner, canCommitVodEpisodeQueue(target) ? target : null, draft,
                 draft == null ? null : buildMetadata().buildUpon().setSubtitle(getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1).getName()).build());
+        syncNextEpisodeOffsetPreload(owner, target, nativePlayer, now);
     }
 
     private boolean canCommitVodEpisodeQueue(NextEpisodePreload.Target target) {
         return target.equals(nextEpisodePreloadTarget()) && mHistory.getOpening() <= 0 && mHistory.getEnding() <= 0;
     }
 
+    private long nativePlayerDuration(com.github.aiyingshi.osc.tv.player.PlayerManager owner) {
+        return owner == null || owner.getPlayer() == null ? 0L : owner.getPlayer().getDuration();
+    }
+
+    private void syncNextEpisodeOffsetPreload(com.github.aiyingshi.osc.tv.player.PlayerManager owner,
+            NextEpisodePreload.Target target, androidx.media3.common.Player nativePlayer, long now) {
+        if (owner == null || nativePlayer == null || mHistory == null || target == null
+                || !com.github.aiyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()
+                || player() == null || !player().isExo() || player().isRepeatOne() || isAudioOnly() || isMusicLike()) {
+            if (owner != null) owner.cancelOffsetPreloadVod();
+            mNextEpisodePreload.clearOffsetCandidate();
+            return;
+        }
+        boolean nativeProjection = !com.github.aiyingshi.osc.tv.api.SiteApi.supportsJarPreload(target.site())
+                && (com.github.aiyingshi.osc.tv.api.SiteApi.supportsPythonPreload(target.site())
+                || com.github.aiyingshi.osc.tv.api.SiteApi.supportsTypeFourPreload(target.site()));
+        boolean nativeHandles = nativeProjection && mHistory.getOpening() <= 0 && mHistory.getEnding() <= 0
+                && com.github.aiyingshi.osc.tv.setting.PlayerSetting.isAutoPlay() && canCommitVodEpisodeQueue(target);
+        if (nativeHandles) {
+            owner.cancelOffsetPreloadVod();
+            mNextEpisodePreload.clearOffsetCandidate();
+            return;
+        }
+        owner.setOffsetPreloadLoadingAllowed(mNextEpisodePreload.isForegroundAdmitted());
+        var candidate = mNextEpisodePreload.peekOffsetCandidate(nativePlayer, target, now);
+        if (candidate == null) return;
+        if (com.github.aiyingshi.osc.tv.api.SiteApi.isLocalProxyPreparedResult(candidate.prepared())) return;
+        var result = com.github.aiyingshi.osc.tv.api.SiteApi.prepareOffsetPreloadResult(candidate.prepared());
+        if (result == null) return;
+        var metadata = buildMetadata().buildUpon().setSubtitle(getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1).getName()).build();
+        long startMs = Math.max(0L, mHistory.getOpening());
+        long targetMs = com.github.aiyingshi.osc.tv.setting.PreloadSetting.NEXT_EPISODE_OFFSET_PRELOAD_MS;
+        String targetKey = offsetPreloadKey(target, startMs);
+        owner.preloadOffsetVod(targetKey, target.next(), result, candidate.prepared(), metadata,
+                startMs, targetMs, candidate.createdAtMs(), candidate.loopback());
+    }
+    private static String offsetPreloadKey(NextEpisodePreload.Target target, long startMs) {
+        return target.content() + "|" + target.site() + "|" + target.line() + "|" + target.flag()
+                + "|" + target.next() + "|" + startMs;
+    }
+
+    private boolean advanceOffsetPreloadedNext(NextEpisodePreload.Target target,
+            com.github.aiyingshi.osc.tv.player.PlayerManager owner, Episode next, long startMs) {
+        if (target == null || owner == null || next == null) return false;
+        var metadata = buildMetadata().buildUpon().setSubtitle(next.getName()).build();
+        String key = offsetPreloadKey(target, startMs);
+        if (mHistory == null || mFlagAdapter == null || mViewModel == null) return false;
+        Flag flag = getFlag();
+        if (flag == null) return false;
+        long position = owner.getPosition();
+        if (position > 0) mHistory.setPosition(position);
+        long duration = nativePlayerDuration(owner);
+        if (duration > 0) mHistory.setDuration(duration);
+        var slot = owner.activateOffsetPreloadedVod(key, startMs, metadata);
+        if (slot == null) return false;
+        mFlagAdapter.toggle(next);
+        setEpisodeAdapter(flag.getEpisodes());
+        prepareVodEpisodeUi(flag, next);
+        mBinding.control.title.setSelected(true);
+        updateHistory(next, false);
+        resetNextEpisodePreload();
+        mApplyingOffsetPreloadResult = slot.result();
+        try {
+            mViewModel.adoptOffsetPreloadResult(slot.result());
+        } finally {
+            mApplyingOffsetPreloadResult = null;
+        }
+        onTracksChanged();
+        return true;
+    }
+
     private void resetNextEpisodePreload() {
         mVodEpisodeQueue.cancel();
+        if (player() != null) player().cancelOffsetPreloadVod();
         mNextEpisodePreload.reset();
     }
 
@@ -4071,7 +4125,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void setPlayer(Result result) {
-        boolean prepared = mVodEpisodeQueue.isApplying(result);
+        if (result == null) return;
+        boolean prepared = mVodEpisodeQueue.isApplying(result) || result == mApplyingOffsetPreloadResult;
         if (prepared && (service() == null || !player().isCurrentVodResult(result))) return;
         invalidateAutoDanmaku();
         if (result == null || isFinishing() || isDestroyed()) return;
@@ -4228,10 +4283,18 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     public void onItemClick(Episode item) {
+        selectEpisode(item, true, true);
+    }
+
+    private void selectEpisode(Episode item, boolean manualStart) {
+        selectEpisode(item, manualStart, true);
+    }
+
+    private void selectEpisode(Episode item, boolean manualStart, boolean allowFullscreen) {
         if (!getPlayId().isEmpty()) {
             mPendingExplicitEpisodeHistoryMatch = true;
             clearPlayId();
-        } else if (!mPendingExplicitEpisodeHistoryMatch && shouldEnterFullscreen(item)) {
+        } else if (allowFullscreen && !mPendingExplicitEpisodeHistoryMatch && shouldEnterFullscreen(item)) {
             return;
         }
         invalidateShortDramaQueue("manual-episode");
@@ -4242,6 +4305,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         applyAudioQueueMetadata(item);
         if (isFullscreen()) Notify.show(getString(R.string.play_ready, item.getName()));
         loadTmdbRelatedVideosForCurrentEpisode();
+        if (manualStart && player() != null) player().requestManualEpisodeStart();
         onRefresh();
     }
 
@@ -4875,24 +4939,66 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void checkNext() {
-        if (!advancePreparedNext()) checkNext(true);
+        if (!advancePreparedNext(false)) checkNext(true, true);
+    }
+
+    private boolean advancePreparedNext(boolean autoTriggered) {
+        if (mVodEpisodeQueue.hasExplicitRequest()) return true;
+        var target = nextEpisodePreloadTarget();
+        if (target == null) return false;
+        var owner = player();
+        if (owner == null) return false;
+        if (owner.isExo() && mHistory != null && com.github.aiyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()) {
+            if (autoTriggered && !com.github.aiyingshi.osc.tv.setting.PlayerSetting.isAutoPlay()) return false;
+            Episode offsetNext = getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1);
+            if (offsetNext != null) {
+                long offsetStart = Math.max(0L, mHistory.getOpening());
+                if (advanceOffsetPreloadedNext(target, owner, offsetNext, offsetStart)) return true;
+            }
+        }
+        if (!canCommitVodEpisodeQueue(target)) return false;
+        Episode next = getAdjacentEpisode(mHistory != null && mHistory.isRevPlay() ? -1 : 1);
+        if (next == null) return false;
+        var metadata = buildMetadata().buildUpon().setSubtitle(next.getName()).build();
+        if (owner.isExo() && mHistory != null) {
+            long startMs = NextEpisodePreload.offsetStartMs(mHistory.getOpening(), nativePlayerDuration(owner));
+            if (advanceOffsetPreloadedNext(target, owner, next, startMs)) return true;
+        }
+        if (mVodEpisodeQueue.advanceExplicit(owner, target, null, metadata)) return true;
+        long now = android.os.SystemClock.elapsedRealtime();
+        var draft = mNextEpisodePreload.takePlaylistResult(owner.getPlayer(), target, now);
+        if (draft != null) {
+            try { return mVodEpisodeQueue.advanceExplicit(owner, target, draft, metadata); }
+            finally { draft.closeUnused(); }
+        }
+        if (!owner.isMpv()) return false;
+        var raw = mNextEpisodePreload.takeRawPrepared(owner.getPlayer(), target, now);
+        return mVodEpisodeQueue.projectExplicitMpv(owner, target, raw, metadata, () -> checkNext(true));
     }
 
     private void checkNext(boolean notify) {
-        advanceEpisode(notify);
+        checkNext(notify, false);
     }
 
     /** @return 是否真的切走了。末集切不动，调用方据此决定要不要提示「进入下一集」。 */
     private boolean advanceEpisode(boolean notify) {
+        if (advancePreparedNext(true)) return true;
         setR1Callback();
         int offset = mHistory != null && mHistory.isRevPlay() ? -1 : 1;
         Episode item = getAdjacentEpisode(offset);
-        if (!item.isSelected()) {
-            onItemClick(item);
-            return true;
-        }
+        if (item != null && !item.isSelected()) { selectEpisode(item, false); return true; }
         if (notify) Notify.show(offset > 0 ? R.string.error_play_next : R.string.error_play_prev);
         return false;
+    }
+
+    private void checkNext(boolean notify, boolean manualStart) {
+        setR1Callback();
+        int offset = mHistory != null && mHistory.isRevPlay() ? -1 : 1;
+        Episode item = getAdjacentEpisode(offset);
+        if (item == null) return;
+        if (SpiderDebug.isEnabled()) SpiderDebug.log("audio-auto-next", "fallback next notify=%s selected=%s name=%s adapter=%d", notify, item.isSelected(), item.getName(), mEpisodeAdapter.getItemCount());
+        if (!item.isSelected()) selectEpisode(item, manualStart);
+        else if (notify) Notify.show(offset > 0 ? R.string.error_play_next : R.string.error_play_prev);
     }
 
     private void checkPrev() {
@@ -4903,7 +5009,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         setR1Callback();
         int offset = mHistory != null && mHistory.isRevPlay() ? 1 : -1;
         Episode item = getAdjacentEpisode(offset);
-        if (!item.isSelected()) onItemClick(item);
+        if (item == null) return;
+        if (!item.isSelected()) selectEpisode(item, true);
         else if (notify) Notify.show(offset > 0 ? R.string.error_play_next : R.string.error_play_prev);
     }
 
@@ -5986,7 +6093,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (mViewModel != null) mViewModel.clearKaraokeResult();
         switch (action) {
             case KARAOKE_RESULT_ACTION_NEXT -> {
-                if (!playNextAudioPlaylistEntry()) checkNext(true);
+                if (!playNextAudioPlaylistEntry()) checkNext(true, true);
             }
             case KARAOKE_RESULT_ACTION_NEXT_SILENT -> {
                 if (!playNextAudioPlaylistEntry()) checkNext(false);
@@ -6992,7 +7099,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                 selectFlag(match.flag());
                 mPendingExplicitEpisodeHistoryMatch = true;
                 clearPlayId();
-                onItemClick(match.episode());
+                selectEpisode(match.episode(), false, false);
                 if (mHistory.isRevSort()) reverseEpisode(true);
             }
         } else if (empty) {
@@ -9034,6 +9141,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (PlayerManager.RELOAD_PREPARED_REFUSED.equals(msg)) {
             if (player() != null && mViewModel != null && isOwner()
                     && player().isCurrentVodResult(mViewModel.getPlayer().getValue())) {
+                if (mHistory != null && player().getPlayer() != null) {
+                    long pos = player().getPosition();
+                    if (pos > 0) mHistory.setPosition(pos);
+                }
                 resetNextEpisodePreload();
                 onRefresh();
             }
@@ -9470,6 +9581,15 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private static String viewSize(View view) {
         if (view == null) return "null";
         return view.getWidth() + "x" + view.getHeight();
+    }
+
+    private void checkEnded(boolean notify) {
+        if (mVodEpisodeQueue.hasExplicitRequest()) return;
+        if (advancePreparedNext(true)) return;
+        if (SpiderDebug.isEnabled()) SpiderDebug.log("audio-auto-next", "checkEnded notify=%s audioStage=%s adapter=%d", notify, mAudioStageVisible, mEpisodeAdapter.getItemCount());
+        if (showKaraokeResultIfNeeded(notify ? KARAOKE_RESULT_ACTION_NEXT : KARAOKE_RESULT_ACTION_NEXT_SILENT)) return;
+        if (mAudioStageVisible && playNextAudioPlaylistEntry()) return;
+        checkNext(notify, false);
     }
 
     private void setTrackVisible() {
@@ -11991,14 +12111,6 @@ private void onAudioQueue() {
 
 private void showAudioQueueSheet(String keyword) {
         showAudioQueueSheet(keyword, AUDIO_QUEUE_TAB_CURRENT, false);
-    }
-
-    private void checkEnded(boolean notify) {
-        if (mVodEpisodeQueue.hasExplicitRequest()) return;
-        if (SpiderDebug.isEnabled()) SpiderDebug.log("audio-auto-next", "checkEnded notify=%s audioStage=%s adapter=%d", notify, mAudioStageVisible, mEpisodeAdapter.getItemCount());
-        if (showKaraokeResultIfNeeded(notify ? KARAOKE_RESULT_ACTION_NEXT : KARAOKE_RESULT_ACTION_NEXT_SILENT)) return;
-        if (mAudioStageVisible && playNextAudioPlaylistEntry()) return;
-        checkNext(notify);
     }
 
     private void showAudioQueueSheet(String keyword, int selectedTab, boolean focusSearch) {
