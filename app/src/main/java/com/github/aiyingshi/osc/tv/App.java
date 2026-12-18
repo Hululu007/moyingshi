@@ -332,6 +332,14 @@ public class App extends Application implements Application.ActivityLifecycleCal
             } finally {
                 StartupTrace.end("background.remote", remoteStart, remoteOk);
             }
+            long lanMeshStart = StartupTrace.begin();
+            boolean lanMeshOk = false;
+            try {
+                com.github.aiyingshi.osc.tv.lanmesh.LanMeshService.syncState(this);
+                lanMeshOk = true;
+            } finally {
+                StartupTrace.end("background.lan_mesh", lanMeshStart, lanMeshOk);
+            }
             long nsdStart = StartupTrace.begin();
             boolean nsdOk = false;
             try {
@@ -382,6 +390,7 @@ public class App extends Application implements Application.ActivityLifecycleCal
         MultiThreadProxy.stop();
         PlaybackRemoteSyncer.stop();
         RemoteAgent.get().stop();
+        com.github.aiyingshi.osc.tv.lanmesh.LanMeshService.stop(get());
         NsdDeviceDiscovery.unregister();
     }
 
@@ -512,12 +521,17 @@ public class App extends Application implements Application.ActivityLifecycleCal
 
     @Override
     public void onActivityStarted(@NonNull Activity activity) {
-        if (foregroundActivities++ == 0) com.github.aiyingshi.osc.tv.webdav.WebDavSyncManager.get().onForeground();
+        if (foregroundActivities++ == 0) {
+            com.github.aiyingshi.osc.tv.webdav.WebDavSyncManager.get().onForeground();
+            com.github.aiyingshi.osc.tv.lanmesh.LanMeshSyncManager.get().onForeground();
+        }
     }
 
     @Override
     public void onActivityStopped(@NonNull Activity activity) {
-        foregroundActivities = Math.max(0, foregroundActivities - 1);
-        if (foregroundActivities == 0) com.github.aiyingshi.osc.tv.webdav.WebDavSyncManager.get().onBackground();
+        if (foregroundActivities > 0 && --foregroundActivities == 0) {
+            com.github.aiyingshi.osc.tv.webdav.WebDavSyncManager.get().onBackground();
+            com.github.aiyingshi.osc.tv.lanmesh.LanMeshSyncManager.get().onBackground();
+        }
     }
 }
