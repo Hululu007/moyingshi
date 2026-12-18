@@ -45,6 +45,13 @@ on:
         required: false
         default: true
         type: boolean
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - ".github/**"
+      - "docs/**"
+      - "**/*.md"
 
 permissions:
   contents: write
@@ -87,7 +94,9 @@ jobs:
           VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle | head -1)"
           VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle | head -1)"
           CHANNEL="${{ inputs.release_channel }}"
-          if [ "$CHANNEL" = "auto" ] || [ -z "$CHANNEL" ]; then
+          if [ "${{ github.event_name }}" = "push" ]; then
+            CHANNEL="beta"
+          elif [ "$CHANNEL" = "auto" ] || [ -z "$CHANNEL" ]; then
             if [ "${{ github.ref_name }}" = "dev" ] || [ "${{ github.ref_name }}" = "fongmi-sync" ]; then
               CHANNEL="beta"
             else
@@ -521,7 +530,7 @@ jobs:
           if [ "${{ inputs.prerelease }}" = "true" ] || [ "${{ needs.meta.outputs.channel }}" = "beta" ]; then
             PRERELEASE_FLAG="--prerelease"
           fi
-          NOTES="${RELEASE_NOTES:-手动触发 GitHub Actions 构建发布。}"
+          NOTES="${RELEASE_NOTES:-自动同步构建发布。}"
           if gh release view "${{ needs.meta.outputs.tag }}" >/dev/null 2>&1; then
             gh release upload "${{ needs.meta.outputs.tag }}" dist/*.apk dist/*.json dist/*.zip --clobber
           else
