@@ -4,6 +4,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
@@ -12,7 +14,6 @@ import android.text.TextUtils;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -39,6 +40,7 @@ import com.github.aiyingshi.osc.tv.R;
 import com.github.aiyingshi.osc.tv.api.SiteApi;
 import com.github.aiyingshi.osc.tv.bean.Result;
 import com.github.aiyingshi.osc.tv.utils.Notify;
+import com.github.aiyingshi.osc.tv.utils.Util;
 import com.github.aiyingshi.osc.tv.utils.Task;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -108,15 +110,24 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
     private ExoPlayer player;
     private DefaultHttpDataSource.Factory httpFactory;
 
+    private View topBar;
     private TextView titleView;
+    private TextView subTitleView;
     private TextView membersCountView;
     private TextView statusView;
+    private View playerFrame;
+    private View episodesScroll;
+    private View membersScroll;
+    private View inputRow;
+    private TextView fullscreenButton;
+    private boolean fullscreen;
+    private boolean statusWanted;
     private PlayerView playerView;
     private DanmakuOverlayView danmakuView;
     private ProgressBar loadingView;
     private View errorView;
     private TextView errorText;
-    private Button playPauseButton;
+    private TextView playPauseButton;
     private TextView positionView;
     private TextView durationView;
     private SeekBar seekBar;
@@ -173,6 +184,8 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         if (paramsJson != null) params = paramsFromJson(paramsJson);
 
         bindViews();
+        applyLayout();
+        appendChat("", getString(R.string.watch_chat_empty_hint), true);
         buildPlayer();
         session = new WatchSession(this, host, roomCode, nickname, password);
         if (host) {
@@ -194,13 +207,21 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                confirmExit();
+                if (fullscreen) toggleFullscreen();
+                else confirmExit();
             }
         });
     }
 
     private void bindViews() {
+        topBar = findViewById(R.id.watchTopBar);
         titleView = findViewById(R.id.watchTitle);
+        subTitleView = findViewById(R.id.watchSubTitle);
+        playerFrame = findViewById(R.id.watchPlayerFrame);
+        episodesScroll = findViewById(R.id.watchEpisodesScroll);
+        membersScroll = findViewById(R.id.watchMembersScroll);
+        inputRow = findViewById(R.id.watchInputRow);
+        fullscreenButton = findViewById(R.id.watchFullscreen);
         membersCountView = findViewById(R.id.watchMembersCount);
         statusView = findViewById(R.id.watchStatus);
         playerView = findViewById(R.id.watchPlayerView);
@@ -248,6 +269,8 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
                 if (host) session.broadcastSeek(target);
             }
         });
+        fullscreenButton.setOnClickListener(v -> toggleFullscreen());
+        if (Util.isLeanback()) fullscreenButton.setVisibility(View.GONE);
         findViewById(R.id.watchSend).setOnClickListener(v -> sendChat());
         chatInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) {
@@ -359,11 +382,63 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
     // ---- UI 渲染 ----
 
     private void renderTitle() {
+        titleView.setText(getString(R.string.watch_room, roomCode));
         StringBuilder builder = new StringBuilder();
-        builder.append(getString(R.string.watch_room, roomCode));
-        if (!TextUtils.isEmpty(currentTitle)) builder.append(" · ").append(currentTitle);
-        if (!TextUtils.isEmpty(currentEpName)) builder.append(" ").append(currentEpName);
-        titleView.setText(builder.toString());
+        if (!TextUtils.isEmpty(currentTitle)) builder.append(currentTitle);
+        if (!TextUtils.isEmpty(currentEpName)) {
+            if (builder.length() > 0) builder.append(" · ");
+            builder.append(currentEpName);
+        }
+        subTitleView.setText(builder.toString());
+        subTitleView.setVisibility(!fullscreen && builder.length() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    /** 竖屏播放区固定 16:9 不留大黑边；横屏/全屏占满剩余高度，全屏隐藏房间其它区。 */
+    private void applyLayout() {
+        boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        int chrome = fullscreen ? View.GONE : View.VISIBLE;
+        topBar.setVisibility(chrome);
+        episodesScroll.setVisibility(chrome);
+        membersScroll.setVisibility(chrome);
+        chatScroll.setVisibility(chrome);
+        inputRow.setVisibility(chrome);
+        statusView.setVisibility(!fullscreen && statusWanted ? View.VISIBLE : View.GONE);
+        if (fullscreen) subTitleView.setVisibility(View.GONE);
+        else renderTitleVisibilityOnly();
+        LinearLayout.LayoutParams playerParams = (LinearLayout.LayoutParams) playerFrame.getLayoutParams();
+        if (fullscreen || landscape) {
+            playerParams.height = 0;
+            playerParams.weight = landscape && !fullscreen ? 2 : 1;
+        } else {
+            playerParams.height = getResources().getDisplayMetrics().widthPixels * 9 / 16;
+            playerParams.weight = 0;
+        }
+        playerFrame.setLayoutParams(playerParams);
+    }
+
+    private void renderTitleVisibilityOnly() {
+        subTitleView.setVisibility(subTitleView.getText().length() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void toggleFullscreen() {
+        if (Util.isLeanback()) return;
+        fullscreen = !fullscreen;
+        if (fullscreen) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            Util.hideSystemUI(this);
+            fullscreenButton.setText(R.string.watch_exit_fullscreen);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            Util.showSystemUI(this);
+            fullscreenButton.setText(R.string.watch_fullscreen);
+        }
+        applyLayout();
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyLayout();
     }
 
     private void renderEpisodes() {
@@ -371,12 +446,22 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         int limit = Math.min(episodeNames.size(), 500);
         for (int i = 0; i < limit; i++) {
             final int index = i;
-            Button chip = new Button(this);
+            TextView chip = new TextView(this);
             chip.setText(episodeNames.get(i));
-            chip.setTextSize(12);
-            chip.setMinWidth(0);
-            chip.setMinimumWidth(0);
-            chip.setTextColor(index == currentEpIndex ? Color.parseColor("#FFB74D") : Color.WHITE);
+            chip.setTextSize(13);
+            chip.setGravity(android.view.Gravity.CENTER);
+            chip.setFocusable(true);
+            chip.setClickable(true);
+            chip.setBackgroundResource(index == currentEpIndex
+                    ? R.drawable.shape_watch_chip_selected : R.drawable.shape_watch_chip);
+            chip.setTextColor(index == currentEpIndex ? Color.WHITE : Color.parseColor("#DCE6F2"));
+            int padH = (int) (14 * getResources().getDisplayMetrics().density);
+            int padV = (int) (9 * getResources().getDisplayMetrics().density);
+            chip.setPadding(padH, padV, padH, padV);
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            chipParams.setMarginEnd((int) (8 * getResources().getDisplayMetrics().density));
+            chip.setLayoutParams(chipParams);
             chip.setOnClickListener(v -> onEpisodeClick(index));
             episodesView.addView(chip);
         }
@@ -437,7 +522,13 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
             chip.setText(label);
             chip.setTextColor(member.host ? Color.parseColor("#FFB74D") : Color.parseColor("#CFD8DC"));
             chip.setTextSize(12);
-            chip.setPadding(0, 0, 24, 0);
+            chip.setBackgroundResource(R.drawable.shape_watch_member);
+            float density = getResources().getDisplayMetrics().density;
+            chip.setPadding((int) (12 * density), (int) (6 * density), (int) (12 * density), (int) (6 * density));
+            LinearLayout.LayoutParams memberParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            memberParams.setMarginEnd((int) (8 * density));
+            chip.setLayoutParams(memberParams);
             membersView.addView(chip);
         }
     }
@@ -464,11 +555,13 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
 
     private void showStatus(String text, boolean sticky) {
         statusView.setText(text);
-        statusView.setVisibility(View.VISIBLE);
+        statusWanted = true;
+        statusView.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         if (!sticky) handler.postDelayed(this::hideStatus, 3_000);
     }
 
     private void hideStatus() {
+        statusWanted = false;
         statusView.setVisibility(View.GONE);
     }
 

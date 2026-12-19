@@ -3439,6 +3439,11 @@
     <string name="watch_bye_system">%1$s 離開了</string>
     <string name="watch_chat_hint">說點什麼…</string>
     <string name="watch_send">發送</string>
+    <string name="watch_copy_short">複製</string>
+    <string name="watch_exit_short">退出</string>
+    <string name="watch_fullscreen">全螢幕</string>
+    <string name="watch_exit_fullscreen">退出全螢幕</string>
+    <string name="watch_chat_empty_hint">聊天訊息會顯示在這裡，也會飄到畫面上</string>
     <string name="watch_play_failed">播放失敗：這個源可能限制IP或防盜鏈，朋友播不了。請房主換線路或換源再試。</string>
     <string name="watch_retry">重試</string>
     <string name="watch_episodes">選集</string>
