@@ -408,8 +408,8 @@ jobs:
             exit 1
           fi
           zip_count="$(find dist -maxdepth 1 -name '*.zip' | wc -l)"
-          if [ "$zip_count" -ne 14 ]; then
-            echo "::error title=Missing module zips::Expected 14 module zips, found $zip_count."
+          if [ "$zip_count" -ne 16 ]; then
+            echo "::error title=Missing module zips::Expected 16 module zips, found $zip_count."
             find dist -maxdepth 1 -name '*.zip' -printf '%f\n' || true
             exit 1
           fi
