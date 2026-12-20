@@ -59,7 +59,7 @@ public class Platform extends Python.Platform {
         }
         this.moduleDir = new File(base.getDir("modules", Context.MODE_PRIVATE), "python");
         File moduleAssets = new File(moduleDir, "chaquopy-assets.zip");
-        if (moduleAssets.isFile()) am.addAssetPath(moduleAssets.getAbsolutePath());
+        if (moduleAssets.isFile()) addAssetPath(moduleAssets);
         try {
             try (InputStream is = am.open(Common.ASSET_DIR + "/" + Common.ASSET_BUILD_JSON)) {
                 buildJson = new JSONObject(streamToString(is));
@@ -83,6 +83,23 @@ public class Platform extends Python.Platform {
 
     public static Platform create() {
         return new Platform();
+    }
+
+    /** AssetManager.addAssetPath 是隐藏 API（SDK stub 里没有），只能反射调用；
+     * 失败时明确抛错，不让 Python 在缺 assets 的状态下半死不活地启动。 */
+    private void addAssetPath(File moduleAssets) {
+        try {
+            java.lang.reflect.Method method =
+                    AssetManager.class.getMethod("addAssetPath", String.class);
+            method.setAccessible(true);
+            Object cookie = method.invoke(am, moduleAssets.getAbsolutePath());
+            if (cookie instanceof Integer && (Integer) cookie == 0) {
+                throw new IllegalStateException("addAssetPath returned 0 for " + moduleAssets);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(
+                    "无法挂载 Python 模块 assets（" + moduleAssets + "），请到模块管理里重新下载 Python", e);
+        }
     }
 
     @Override
