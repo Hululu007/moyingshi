@@ -210,6 +210,9 @@ public class Spider extends com.github.catvod.crawler.Spider {
             closed = true;
         }
         destroyed = true;
+        Global activeGlobal = global;
+        if (activeGlobal != null) activeGlobal.cancelWasm();
+        closeWasm();
         danmakuListeners.clear();
         for (CompletableFuture<Object> future : pendingCalls) future.completeExceptionally(new CancellationException("Spider is destroyed"));
         try {
@@ -285,8 +288,8 @@ public class Spider extends com.github.catvod.crawler.Spider {
     }
 
     private void createFun() {
+        global = Global.create(ctx, executor);
         try {
-            global = Global.create(ctx, executor);
             Class<?> clz = dex.loadClass("com.github.catvod.js.Function");
             clz.getDeclaredConstructor(QuickJSContext.class).newInstance(ctx);
         } catch (Throwable ignored) {

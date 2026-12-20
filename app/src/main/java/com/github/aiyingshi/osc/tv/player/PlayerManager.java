@@ -953,6 +953,10 @@ public class PlayerManager implements ParseCallback {
         return engine instanceof ExoPlayerEngine exo && exo.hasOffsetPreloadedVod(targetKey);
     }
 
+    public long peekOffsetPreloadDurationMs(@Nullable String mediaId) {
+        return engine instanceof ExoPlayerEngine exo ? exo.peekOffsetPreloadDurationMs(mediaId) : C.TIME_UNSET;
+    }
+
     @Nullable
     public com.github.aiyingshi.osc.tv.player.exo.ExoOffsetPreloader.Slot activateOffsetPreloadedVod(
             String targetKey,
@@ -987,10 +991,15 @@ public class PlayerManager implements ParseCallback {
 
     public com.github.aiyingshi.osc.tv.player.engine.PlayerEngine.VodAdvanceResult advancePreparedVod(
             PlaySpec next, String mediaId, @Nullable androidx.media3.mpvplayer.VodMpvQueueTransport transport) {
+        return advancePreparedVod(next, mediaId, transport, 0L);
+    }
+
+    public com.github.aiyingshi.osc.tv.player.engine.PlayerEngine.VodAdvanceResult advancePreparedVod(
+            PlaySpec next, String mediaId, @Nullable androidx.media3.mpvplayer.VodMpvQueueTransport transport, long startPositionMs) {
         if (engine == null || next == null || mediaId == null
                 || engine instanceof MpvPlayerEngine && mpvVulkanOpenGlFallbackForItem)
             return com.github.aiyingshi.osc.tv.player.engine.PlayerEngine.VodAdvanceResult.REJECTED;
-        var result = engine.advancePreparedVod(next, mediaId, transport);
+        var result = engine.advancePreparedVod(next, mediaId, transport, startPositionMs);
         if (result == com.github.aiyingshi.osc.tv.player.engine.PlayerEngine.VodAdvanceResult.STARTED) {
             resetDanmakuTimeOffset();
             beginPreparedMpvItem();

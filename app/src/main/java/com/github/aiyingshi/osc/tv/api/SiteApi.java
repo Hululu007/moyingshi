@@ -21,6 +21,8 @@ import com.github.aiyingshi.osc.tv.bean.Vod;
 import com.github.aiyingshi.osc.tv.download.DownloadStore;
 import com.github.aiyingshi.osc.tv.download.DownloadTask;
 import com.github.aiyingshi.osc.tv.event.CatWebEvent;
+import com.github.aiyingshi.osc.tv.player.extractor.Thunder;
+import com.github.aiyingshi.osc.tv.utils.TorrentUrl;
 import com.github.aiyingshi.osc.tv.player.PlaybackInputDiagnostics;
 import com.github.aiyingshi.osc.tv.player.Source;
 import com.github.aiyingshi.osc.tv.player.danmaku.DanmakuUrlPolicy;
@@ -432,7 +434,15 @@ public class SiteApi {
     @NonNull
     public static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType,
                                        @Nullable PreparedVodPlayer prepared) throws Exception {
-        return playerContent(key, flag, id, playerType, Source.get(), true, prepared);
+        Source source = Source.get();
+        Thunder.Request request = source.begin();
+        try {
+            Result result = resolvePlayer(source, request, key, flag, id, playerType, prepared);
+            source.publish(request, result);
+            return result;
+        } finally {
+            source.cancel(request);
+        }
     }
 
     @NonNull
@@ -442,31 +452,43 @@ public class SiteApi {
 
     @NonNull
     public static Result playerContentIsolated(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType) throws Exception {
-        return playerContent(key, flag, id, playerType, new Source(), false, null);
+        if (Thunder.Parser.match(id)) return Result.empty();
+        Source source = new Source();
+        Thunder.Request request = source.begin();
+        try {
+            Result result = resolvePlayer(source, request, key, flag, id, playerType, null);
+            // Isolated previews and queue probes cannot own a native download after returning.
+            return result.isThunderStream() ? Result.empty() : result;
+        } finally {
+            source.cancel(request);
+        }
     }
 
     @NonNull
-    private static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType, @NonNull Source source, boolean stopSource, @Nullable PreparedVodPlayer prepared) throws Exception {
+    public static Result resolvePlayer(Source source, Thunder.Request request, String key, String flag,
+                                       String selection, int playerType, @Nullable PreparedVodPlayer prepared) throws Exception {
+        if (source == Source.get()) source.prepareVodPlayback(request);
+        String id = TorrentUrl.original(selection);
         SpiderDebug.log("player", "key=%s,flag=%s,id=%s", key, flag, id);
-        if (stopSource) source.stop();
         if (WebHomeInlineVodStore.KEY.equals(key)) {
-            Result result = WebHomeInlineVodStore.player(flag, id);
+            Result result = WebHomeInlineVodStore.playerInput(flag, id);
+            result.setUrl(source.resolve(request, result, selection, playerType, false));
             PlaybackInputDiagnostics.source(result, PlaybackInputDiagnostics.Branch.INLINE);
             return result;
         }
         Site site = VodConfig.get().getSite(key);
+        String requestId = PUSH.equals(key) ? resolvePushPlayerUrl(id) : id;
+        if (PUSH.equals(key) && (site.isEmpty() || isLocalFileUrl(requestId))) return pushPlayer(flag, requestId, playerType, source, request, selection);
         Result preparedResult = prepared == null ? null : Result.fromJson(prepared.raw());
         LocalProxyPreloadPolicy.Origin proxyOrigin = prepared == null ? null : LOCAL_PROXY_RAW.get(prepared);
         String externalLoopbackOrigin = prepared == null ? null : EXTERNAL_LOOPBACK_RAW.get(prepared);
-        boolean usePrepared = prepared != null && !PUSH.equals(key)
+        boolean usePrepared = prepared != null && !PUSH.equals(key) && !TorrentUrl.match(selection)
                 && com.github.aiyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()
                 && prepared.matches(site, key, flag, id, playerType)
                 && (proxyOrigin != null && isPreparedLocalProxyOrigin(prepared, proxyOrigin)
                 || externalLoopbackOrigin != null && isPreparedExternalLoopbackOrigin(preparedResult, flag, externalLoopbackOrigin)
                 || isSafeRawPreparedResult(preparedResult, flag));
         if (!usePrepared) releaseLocalProxyPrepared(prepared);
-        String requestId = PUSH.equals(key) ? resolvePushPlayerUrl(id) : id;
-        if (PUSH.equals(key) && (site.isEmpty() || isLocalFileUrl(requestId))) return pushPlayer(flag, requestId, playerType, source);
         if (site.getType() == 3) {
             String fallbackReason;
             try {
@@ -481,8 +503,10 @@ public class SiteApi {
                     fallbackReason = result == null ? "" : result.getMsg();
                 } else {
                     if (result.getFlag().isEmpty()) result.setFlag(flag);
-                    result.setUrl(source.fetch(result, playerType));
-                    result.setHeader(site.getHeader());
+                    if (Thunder.Parser.match(result.getUrl().v())) result.setHeader(site.getHeader());
+                    try { result.setUrl(source.resolve(request, result, selection, playerType, true)); }
+                    catch (Exception failure) { if (usePrepared) releaseLocalProxyPrepared(prepared); throw failure; }
+                    if (!result.isThunderStream()) result.setHeader(site.getHeader());
                     result.setKey(key);
                     PlaybackInputDiagnostics.processed(result);
                     if (usePrepared) {
@@ -498,7 +522,7 @@ public class SiteApi {
                 else throw e;
             }
             if (usePrepared) releaseLocalProxyPrepared(prepared);
-            return fallbackPushPlayer(flag, requestId, playerType, fallbackReason, source);
+            return fallbackPushPlayer(flag, requestId, playerType, fallbackReason, source, request, selection);
         } else if (site.getType() == 4) {
             String fallbackReason;
             try {
@@ -511,8 +535,10 @@ public class SiteApi {
                     fallbackReason = result == null ? "" : result.getMsg();
                 } else {
                     if (result.getFlag().isEmpty()) result.setFlag(flag);
-                    result.setUrl(source.fetch(result, playerType));
-                    result.setHeader(site.getHeader());
+                    if (Thunder.Parser.match(result.getUrl().v())) result.setHeader(site.getHeader());
+                    try { result.setUrl(source.resolve(request, result, selection, playerType, true)); }
+                    catch (Exception failure) { if (usePrepared) releaseLocalProxyPrepared(prepared); throw failure; }
+                    if (!result.isThunderStream()) result.setHeader(site.getHeader());
                     result.setKey(key);
                     PlaybackInputDiagnostics.processed(result);
                     if (usePrepared) {
@@ -528,7 +554,7 @@ public class SiteApi {
                 else throw e;
             }
             if (usePrepared) releaseLocalProxyPrepared(prepared);
-            return fallbackPushPlayer(flag, requestId, playerType, fallbackReason, source);
+            return fallbackPushPlayer(flag, requestId, playerType, fallbackReason, source, request, selection);
         } else if (site.isEmpty() && "push_agent".equals(key)) {
             Result result = new Result();
             result.setKey(key);
@@ -536,7 +562,7 @@ public class SiteApi {
             result.setParse(0);
             result.setFlag(flag);
             PlaybackInputDiagnostics.source(result, PlaybackInputDiagnostics.Branch.PUSH);
-            result.setUrl(source.fetch(result, playerType));
+            result.setUrl(source.resolve(request, result, selection, playerType, true));
             PlaybackInputDiagnostics.processed(result);
             SpiderDebug.log("player", result.toString());
             return result;
@@ -549,7 +575,10 @@ public class SiteApi {
             result.setParse(Sniffer.isVideoFormat(requestId) && result.getPlayUrl().isEmpty() ? 0 : 1);
             result.setKey(key);
             PlaybackInputDiagnostics.source(result, PlaybackInputDiagnostics.Branch.DIRECT);
-            result.setUrl(source.fetch(result, playerType));
+            result.setUrl(source.resolve(request, result, selection, playerType, true));
+            if (Thunder.Parser.match(requestId) && !result.isThunderStream()) {
+                result.setParse(Sniffer.isVideoFormat(result.getUrl().v()) && result.getPlayUrl().isEmpty() ? 0 : 1);
+            }
             PlaybackInputDiagnostics.processed(result);
             SpiderDebug.log("player", result.toString());
             return result;
@@ -579,18 +608,20 @@ public class SiteApi {
         return PUSH.equals(key) && (result == null || result.hasMsg() || result.getUrl().isEmpty());
     }
 
-    private static Result fallbackPushPlayer(String flag, String url, int playerType, String reason, Source source) throws Exception {
+    private static Result fallbackPushPlayer(String flag, String url, int playerType, String reason, Source source,
+                                             Thunder.Request request, String selection) throws Exception {
         SpiderDebug.log("player", "push site fallback reason=%s", TextUtils.isEmpty(reason) ? "empty result" : reason);
-        return pushPlayer(flag, url, playerType, source);
+        return pushPlayer(flag, url, playerType, source, request, selection);
     }
 
-    private static Result pushPlayer(String flag, String url, int playerType, Source source) throws Exception {
+    private static Result pushPlayer(String flag, String url, int playerType, Source source,
+                                     Thunder.Request request, String selection) throws Exception {
         Result result = new Result();
         result.setKey(PUSH);
         result.setUrl(url);
         result.setParse(shouldSniffPushUrl(url) ? 1 : 0);
         result.setFlag(flag);
-        result.setUrl(source.fetch(result, playerType));
+        result.setUrl(source.resolve(request, result, selection, playerType, true));
         SpiderDebug.log("player", result.toString());
         return result;
     }
@@ -1188,6 +1219,7 @@ public class SiteApi {
     public static PreparedVodPlayer preloadPythonPlayer(String key, String flag, String id,
             VodResolveClient client, @Nullable Consumer<Call> ownMediaProbe, boolean mpv,
             @Nullable String localProxyOrigin) throws InterruptedException {
+        if (Thunder.Parser.match(id)) return null;
         Site site = VodConfig.get().getSite(key);
         if (!BaseLoader.get().supportsPythonPreload(site) || !site.getPlayUrl().isEmpty()) return null;
         String api = site.getApi();
@@ -1264,6 +1296,7 @@ public class SiteApi {
     @Nullable
     public static PreparedVodPlayer preloadTypeFourPlayer(String key, String flag, String id,
             Consumer<Call> ownCall, @Nullable Consumer<Call> ownMediaProbe, boolean mpv) {
+        if (Thunder.Parser.match(id)) return null;
         Site site = VodConfig.get().getSite(key);
         if (!supportsTypeFourPreload(key, site)) return null;
         String api = site.getApi();
@@ -1359,7 +1392,7 @@ public class SiteApi {
         LocalProxyPreloadPolicy.Origin proxy = LocalProxyPreloadPolicy.proxyOrigin(localProxyOrigin);
         for (var value : result.getUrl().getValues()) {
             String address = value.getV();
-            if (address.isEmpty()) return false;
+            if (address.isEmpty() || Thunder.Parser.match(address)) return false;
             String targetAddress = result.getPlayUrl() + address;
             if (proxy != null && LocalProxyPreloadPolicy.sameProxyOrigin(proxy, targetAddress)) continue;
             HttpUrl target = preparedHttpUrl(targetAddress);
