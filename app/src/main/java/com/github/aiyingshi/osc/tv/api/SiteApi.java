@@ -428,7 +428,7 @@ public class SiteApi {
 
     @NonNull
     public static Result playerContent(@NonNull String key, @NonNull String flag, @NonNull String id, int playerType) throws Exception {
-        return playerContent(key, flag, id, playerType, Source.get(), true, null);
+        return playerContent(key, flag, id, playerType, null);
     }
 
     @NonNull
