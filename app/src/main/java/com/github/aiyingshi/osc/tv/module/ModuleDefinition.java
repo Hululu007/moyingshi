@@ -77,6 +77,7 @@ public final class ModuleDefinition {
      * （条目为 assets/chaquopy/**，运行时由 Platform.addAssetPath 挂载）。
      * 文件清单与 app/build.gradle 的 moduleFiles["python"] 逐项对应；
      * Python 版本变化时 libpython3.10.so 文件名随之变，两处同步改。
+     * 第 148 版起为第七个可选模块，基础包不再内置 Chaquopy 运行时。
      */
     public static final ModuleDefinition PYTHON = new ModuleDefinition(
             "python", "Python",
