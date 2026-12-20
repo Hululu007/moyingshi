@@ -38,12 +38,28 @@ public class Platform extends Python.Platform {
     private final JSONObject buildJson;
     private final AssetManager am;
     private final Context context;
+    private final File moduleDir;
     private String ABI;
 
     public Platform() {
         this.context = Init.context();
         this.sp = context.getSharedPreferences(Common.ASSET_DIR, Context.MODE_PRIVATE);
         this.am = context.getAssets();
+        // Python 可选模块（docs/python-module.md）：基础包已不带 assets/chaquopy/**
+        // 与 Python 原生库，模块装在 getDir("modules")/python/（与 app 侧 ModuleManager
+        // 同约定，chaquo 不反向依赖 app）。内层 chaquopy-assets.zip 的条目是
+        // assets/chaquopy/**，addAssetPath 后本类与 java.android.initialize 的
+        // AssetFinder 都能从模块 zip 读到；未装模块时 app 侧入口已先抛明确提示，
+        // 走到这里且无模块 zip 的只剩包内仍有 assets 的 debug/过渡构建。
+        // 隔离进程的 OriginStorageContext 把 getDir 重定向到租约目录，模块目录必须
+        // 解包到真实 base context 取，否则预载进程找不到已装模块。
+        Context base = context;
+        while (base instanceof android.content.ContextWrapper) {
+            base = ((android.content.ContextWrapper) base).getBaseContext();
+        }
+        this.moduleDir = new File(base.getDir("modules", Context.MODE_PRIVATE), "python");
+        File moduleAssets = new File(moduleDir, "chaquopy-assets.zip");
+        if (moduleAssets.isFile()) am.addAssetPath(moduleAssets.getAbsolutePath());
         try {
             try (InputStream is = am.open(Common.ASSET_DIR + "/" + Common.ASSET_BUILD_JSON)) {
                 buildJson = new JSONObject(streamToString(is));
@@ -173,6 +189,18 @@ public class Platform extends Python.Platform {
 
     private void loadNativeLibs() throws JSONException {
         String pythonVer = buildJson.getString("python_version");
+        // 模块目录有原生库时按 DT_NEEDED 依赖顺序 System.load 绝对路径
+        // （与 ModuleDefinition.PYTHON.loadOrder 一致）；否则回退包内 loadLibrary。
+        String[] moduleLibs = {"libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
+                "libpython" + pythonVer + ".so", "libchaquopy_java.so",
+                "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
+                "libpython3.so"};
+        if (new File(moduleDir, moduleLibs[3]).isFile()) {
+            for (String lib : moduleLibs) {
+                System.load(new File(moduleDir, lib).getAbsolutePath());
+            }
+            return;
+        }
         for (String lib : new String[]{"crypto_chaquopy", "ssl_chaquopy", "sqlite3_chaquopy", "python" + pythonVer, "chaquopy_java"}) {
             System.loadLibrary(lib);
         }

@@ -5,7 +5,8 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 六个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致）。
+ * 七个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致，
+ * Python 为 2026-12-20 追加的第七个，见 {@code docs/python-module.md}）。
  *
  * <p>体积为 mobile-arm64 下载口径（MiB，见 {@code ~/workspace/apk-size-analysis/REPORT.md}），
  * 仅用于模块管理页展示；安装校验以各模块 zip 内的 manifest.json 为准，不以这里为准。
@@ -71,8 +72,28 @@ public final class ModuleDefinition {
                     "赛博朋克.cube", "通透鲜艳.cube", "钨丝灯.cube", "高级质感.cube"),
             Collections.emptyList());
 
+    /**
+     * Python 运行时（Chaquopy 3.10）：9 个原生库 + 内层 chaquopy-assets.zip
+     * （条目为 assets/chaquopy/**，运行时由 Platform.addAssetPath 挂载）。
+     * 文件清单与 app/build.gradle 的 moduleFiles["python"] 逐项对应；
+     * Python 版本变化时 libpython3.10.so 文件名随之变，两处同步改。
+     */
+    public static final ModuleDefinition PYTHON = new ModuleDefinition(
+            "python", "Python",
+            34_400_000L,
+            Arrays.asList("libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
+                    "libpython3.10.so", "libchaquopy_java.so",
+                    "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
+                    "libpython3.so", "chaquopy-assets.zip"),
+            // DT_NEEDED 顺序（readelf 核对）：ssl_python 需 crypto_python，
+            // chaquopy_java 与 python3 需 python3.10，三个 *_chaquopy stub 需各自 *_python。
+            Arrays.asList("libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
+                    "libpython3.10.so", "libchaquopy_java.so",
+                    "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
+                    "libpython3.so"));
+
     public static final List<ModuleDefinition> ALL = Collections.unmodifiableList(
-            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT));
+            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, PYTHON));
 
     /** 模块 id：zip 文件名与私有目录名都用它（module-&lt;id&gt;-&lt;abi&gt;-&lt;versionCode&gt;.zip）。 */
     public final String id;

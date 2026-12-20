@@ -1,7 +1,10 @@
 package com.github.aiyingshi.osc.tv.subtitle.source;
 
+import com.github.aiyingshi.osc.tv.App;
 import com.github.aiyingshi.osc.tv.chaquo.Loader;
 import com.github.aiyingshi.osc.tv.chaquo.Spider;
+import com.github.aiyingshi.osc.tv.module.ModuleDefinition;
+import com.github.aiyingshi.osc.tv.module.ModuleManager;
 
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -11,7 +14,13 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
     private final ConcurrentHashMap<String, Spider> spiders;
 
     public PythonSubtitleScriptRuntime() {
-        this(new Loader());
+        this(createLoader());
+    }
+
+    /** Python 是可选模块：未装时明确提示去模块页下载（docs/python-module.md）。 */
+    private static Loader createLoader() {
+        ModuleManager.requireInstalled(App.get(), ModuleDefinition.PYTHON);
+        return new Loader();
     }
 
     PythonSubtitleScriptRuntime(Loader loader) {

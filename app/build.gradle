@@ -144,8 +144,10 @@ android {
         checkReleaseBuilds = !fastRelease
     }
 
-    // 模块化（单元⑤）：6 个模块的 .so 不再打进 APK，随模块 zip 分发。
-    // 只排除了这 9 个文件（×2 ABI）：其余 .so（libexo_ass.so、FFmpeg、Chaquopy、Node 等）留在基础包。
+    // 模块化（单元⑤）：7 个模块的 .so 不再打进 APK，随模块 zip 分发。
+    // 只排除了下列文件（×2 ABI）：其余 .so（libexo_ass.so、FFmpeg、Node 等）留在基础包。
+    // Python（第七模块，docs/python-module.md）：9 个 Chaquopy 原生库同样排除，
+    // assets/chaquopy/ 整目录由下面的 ignoreAssetsPatterns 排除。
     // 安全依据（2026-11-25 对 APK 内全部 .so 做 readelf DT_NEEDED 核查）：
     // libc++_shared.so 的唯一使用方是 libvlc.so（VLC 模块 zip 自带 AAR 里的那份并先预载），
     // libexo_ass.so 只依赖系统库，其余基础包 .so 不依赖任何一个被排除的文件。
@@ -171,8 +173,37 @@ android {
                     "lib/armeabi-v7a/libexo_dovi_renderer.so",
                     "lib/arm64-v8a/libdovi_android.so",
                     "lib/armeabi-v7a/libdovi_android.so",
+                    "lib/arm64-v8a/libcrypto_python.so",
+                    "lib/armeabi-v7a/libcrypto_python.so",
+                    "lib/arm64-v8a/libssl_python.so",
+                    "lib/armeabi-v7a/libssl_python.so",
+                    "lib/arm64-v8a/libsqlite3_python.so",
+                    "lib/armeabi-v7a/libsqlite3_python.so",
+                    "lib/arm64-v8a/libpython3.10.so",
+                    "lib/armeabi-v7a/libpython3.10.so",
+                    "lib/arm64-v8a/libchaquopy_java.so",
+                    "lib/armeabi-v7a/libchaquopy_java.so",
+                    "lib/arm64-v8a/libcrypto_chaquopy.so",
+                    "lib/armeabi-v7a/libcrypto_chaquopy.so",
+                    "lib/arm64-v8a/libssl_chaquopy.so",
+                    "lib/armeabi-v7a/libssl_chaquopy.so",
+                    "lib/arm64-v8a/libsqlite3_chaquopy.so",
+                    "lib/armeabi-v7a/libsqlite3_chaquopy.so",
+                    "lib/arm64-v8a/libpython3.so",
+                    "lib/armeabi-v7a/libpython3.so",
             ])
         }
+    }
+
+    // Python 模块：assets/chaquopy/（stdlib/requirements/bootstrap 等约 24MB）
+    // 不再打进 APK，随 module-python 分包的内层 chaquopy-assets.zip 分发，
+    // 运行时 Platform.addAssetPath 挂载。ignoreAssetsPatterns 非空时 AGP 默认表
+    // 不再自动生效，故把默认表原样列全再加 !chaquopy（aapt 按目录名匹配）。
+    androidResources {
+        ignoreAssetsPatterns.addAll([
+                "!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "!CVS",
+                "!thumbs.db", "!picasa.ini", "!*~", "!chaquopy",
+        ])
     }
 
     compileOptions {
@@ -287,10 +318,10 @@ dependencies {
 }
 
 // ---- 模块打包（单元⑤）----
-// 把 6 个模块的 .so/资产移出 APK 后，按 ABI 打成 module-<id>-<abi>-<versionCode>.zip，
-// 再加一个总包 modules-all-<abi>-<versionCode>.zip（6 个分包 + total-manifest.json）。
+// 把 7 个模块的 .so/资产移出 APK 后，按 ABI 打成 module-<id>-<abi>-<versionCode>.zip，
+// 再加一个总包 modules-all-<abi>-<versionCode>.zip（7 个分包 + total-manifest.json）。
 // 分包 zip 根目录：manifest.json + 模块文件（平铺，文件名与 ModuleDefinition.files 一致）；
-// 总包根目录：6 个分包 zip + total-manifest.json（{modules:[{file,module,size,sha256}]}，
+// 总包根目录：7 个分包 zip + total-manifest.json（{modules:[{file,module,size,sha256}]}，
 // 总包本身不重复放 .so，只做分包的容器；校验以总清单内各分包 sha256 为准）。
 // 确定性：ZipOutputStream 写固定时间戳（1980-01-01）+ 固定条目顺序（manifest 在首位，
 // 其余按 ModuleDefinition.files / 模块表顺序）；manifest 内容不含时间戳。
@@ -302,7 +333,7 @@ dependencies {
 
 def moduleAbis = ["arm64-v8a": "arm64_v8a", "armeabi-v7a": "armeabi_v7a"]
 
-def moduleOrder = ["mpv", "vlc", "sherpa", "dovi", "ijk", "lut"]
+def moduleOrder = ["mpv", "vlc", "sherpa", "dovi", "ijk", "lut", "python"]
 
 def moduleUpstreamVersions = [
         mpv   : mpvSourceRevisions,
@@ -311,6 +342,7 @@ def moduleUpstreamVersions = [
         dovi  : "exo-dv5-native",
         ijk   : "ijkplayer",
         lut   : "lut_presets",
+        python: "chaquopy 17.2.0 / python 3.10",
 ]
 
 // 文件名与 ModuleDefinition.files 逐项对应；顺序即 zip 内顺序。
@@ -325,6 +357,12 @@ def moduleFiles = [
         lut   : ["低对比.cube", "复古深棕.cube", "徕卡胶片.cube", "明亮清新.cube",
                  "柔和中性.cube", "浪漫柔美.cube", "色彩还原.cube", "蓝绿带亮.cube",
                  "赛博朋克.cube", "通透鲜艳.cube", "钨丝灯.cube", "高级质感.cube"],
+        // 与 ModuleDefinition.PYTHON.files 逐项对应；chaquopy-assets.zip 是打包时
+        // 由 merged assets 的 chaquopy/ 目录现打的内层 zip（条目 assets/chaquopy/**）。
+        python: ["libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
+                 "libpython3.10.so", "libchaquopy_java.so",
+                 "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
+                 "libpython3.so", "chaquopy-assets.zip"],
 ]
 
 def sha256Hex = { File file ->
@@ -457,6 +495,72 @@ def packageModulesAction = { String abi, String flavor ->
 
     def doviRenderer = findCmakeDoviSo(abi, flavor)
 
+    // Python 模块收割（docs/python-module.md）：原生库与 chaquopy assets 都只存在于
+    // AGP 中间产物（merged native libs / merged assets），布局随 AGP 版本变，
+    // 故同 DV 渲染器一样全树按文件名+ABI 目录搜索，找不到 loud 失败不发空包。
+    def findMergedNativeLib = { String name ->
+        def candidates = project.fileTree(buildDir) {
+            include "**/${abi}/${name}"
+        }.files.findAll { !(it.path.contains("/stripped_native_libs/")) }
+        if (candidates.isEmpty()) {
+            throw new GradleException("找不到 Python 原生库 ${name}（ABI ${abi}）：已在 ${buildDir} 全树搜索")
+        }
+        candidates.sort { a, b ->
+            def score = { File f ->
+                def p = f.path
+                def s = p.contains("/merged_native_libs/") ? 0 : 10
+                if (p.contains("/debug/") || p.contains("/Debug/")) s += 5
+                if (!p.contains("mobile")) s += 1
+                return s
+            }
+            def d = score(a) <=> score(b)
+            return d != 0 ? d : (a.path <=> b.path)
+        }
+        return candidates.first()
+    }
+    def pythonNativeLibs = [:]
+    moduleFiles["python"].findAll { it.endsWith(".so") }.each { name ->
+        pythonNativeLibs[name] = findMergedNativeLib(name)
+    }
+    // chaquopy assets：找含 build.json + requirements-common.imy 的 chaquopy 目录，
+    // 优先 mobile release 的 merged assets；内层 zip 条目为 assets/chaquopy/<相对路径>。
+    def flavorCapName = flavor == "arm64_v8a" ? "Arm64_v8a" : "Armeabi_v7a"
+    def chaquopyDirs = project.fileTree(buildDir) {
+        include "**/chaquopy/build.json"
+    }.files.collect { it.parentFile }.findAll {
+        new File(it, "requirements-common.imy").isFile() &&
+                new File(it, "stdlib-${abi}.imy").isFile()
+    }
+    if (chaquopyDirs.isEmpty()) {
+        throw new GradleException("找不到 chaquopy merged assets（ABI ${abi}）：已在 ${buildDir} 全树搜索 chaquopy/build.json")
+    }
+    chaquopyDirs.sort { a, b ->
+        def score = { File f ->
+            def p = f.path
+            def s = 0
+            if (!p.contains("merge")) s += 10
+            if (!p.contains("mobile${flavorCapName}Release")) s += 5
+            if (p.contains("/debug/") || p.contains("/Debug/")) s += 5
+            return s
+        }
+        def d = score(a) <=> score(b)
+        return d != 0 ? d : (a.path <=> b.path)
+    }
+    def chaquopyAssetsDir = chaquopyDirs.first()
+    def pythonAssetsZip = new File(stageRoot, "chaquopy-assets.zip")
+    def pythonAssetEntries = []
+    project.fileTree(chaquopyAssetsDir).files.sort { it.path }.each { f ->
+        def rel = chaquopyAssetsDir.toPath().relativize(f.toPath()).toString().replace(File.separator, "/")
+        // 只收本 ABI 的 bootstrap-native，另一 ABI 的目录不进本包。
+        if (rel.startsWith("bootstrap-native/") && !rel.startsWith("bootstrap-native/${abi}/")) return
+        pythonAssetEntries << [name: "assets/chaquopy/${rel}", file: f]
+    }
+    if (pythonAssetEntries.isEmpty()) {
+        throw new GradleException("chaquopy assets 目录为空：${chaquopyAssetsDir}")
+    }
+    writeDeterministicZip(pythonAssetsZip, pythonAssetEntries)
+    logger.lifecycle("Python 内层 assets zip：${pythonAssetsZip} (${pythonAssetsZip.length()} 字节，源 ${chaquopyAssetsDir})")
+
     def subZips = []
     moduleOrder.each { moduleId ->
         def names = moduleFiles[moduleId]
@@ -482,6 +586,9 @@ def packageModulesAction = { String abi, String flavor ->
                     break
                 case "lut":
                     source = new File(projectDir, "src/main/lut-presets/${name}")
+                    break
+                case "python":
+                    source = name == "chaquopy-assets.zip" ? pythonAssetsZip : pythonNativeLibs[name]
                     break
                 default:
                     source = null
@@ -514,7 +621,7 @@ def packageModulesAction = { String abi, String flavor ->
         logger.lifecycle("模块分包：${zipFile} (${zipFile.length()} 字节)")
     }
 
-    // 总包：6 个分包 + total-manifest.json（只列分包，不重复放 .so）。
+    // 总包：7 个分包 + total-manifest.json（只列分包，不重复放 .so）。
     def totalManifest = [modules: subZips]
     def totalJson = new groovy.json.JsonBuilder(totalManifest).toPrettyString()
     def totalStage = new File(stageRoot, "all")
@@ -532,7 +639,7 @@ moduleAbis.each { abi, flavor ->
     def flavorCap = flavor == "arm64_v8a" ? "Arm64_v8a" : "Armeabi_v7a"
     tasks.register("packageModules${flavorCap}") {
         group = "build"
-        description = "打包 ${abi} 的 6 个模块分包 + 总包（app/build/outputs/modules/${abi}/）"
+        description = "打包 ${abi} 的 7 个模块分包 + 总包（app/build/outputs/modules/${abi}/）"
         // DV 的渲染器 .so 由 CMake 编出。CI 实测任务名是 buildCMakeRelWithDebInfo[arm64-v8a]
         //（按 CMake 构建类型 + ABI 命名，不含 variant 名）。只依赖 release 的 CMake 任务：
         // 旧的 startsWith("buildCMake") 还会匹配到 buildCMakeDebug，白白多编一次。
@@ -540,6 +647,8 @@ moduleAbis.each { abi, flavor ->
         // 另等 mobile variant 的 mergeNativeLibs 完成，保证合并产物已落盘（兜底查找用）。
         dependsOn("buildCMakeRelWithDebInfo[${abi}]")
         dependsOn("mergeMobile${flavorCap}ReleaseNativeLibs")
+        // Python 分包要收割 merged assets 里的 chaquopy/ 目录，等它合并完成。
+        dependsOn("mergeMobile${flavorCap}ReleaseAssets")
         doLast {
             packageModulesAction(abi, flavor)
         }

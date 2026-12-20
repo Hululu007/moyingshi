@@ -1,0 +1,70 @@
+# Python 可选模块（python-module）
+
+> 用户 2026-12-20 拍板「把Python拆成可选模块」：第 147 版同步上游 Python 运行时扩展
+> （Chaquopy 17.2.0、numpy/cryptography/pywasm 等）后，手机 arm64 包 78MB → 99.2MB。
+> 本任务把整个 Python 运行时拆为第七个可选模块，基础包瘦回去。
+
+## Recovery anchor
+
+- **目标**：基础包不带 Chaquopy 原生库与 `assets/chaquopy/**`；模块页下载 Python 模块后
+  `.py` 站源/本地源 `.py`/Python 字幕脚本正常工作；未装时明确提示「请到模块里面下载 Python」，
+  不静默失败。
+- **现状实测（v147 APK，mobile-arm64，99,190,984 字节）**：Python 占约 34.4MB（Stored 口径）：
+  原生库 9 个约 10.4MB（libcrypto_python 4.54MB、libpython3.10 3.49MB、libsqlite3_python
+  1.22MB、libssl_python 0.96MB、libchaquopy_java 0.15MB、4 个 3.7KB 转发 stub）；
+  `assets/chaquopy/` 约 24.1MB（requirements-common.imy 17.97MB、stdlib-common.imy 3.14MB、
+  stdlib-<abi>.imy 1.50MB、bootstrap-native 约 1.70MB、bootstrap.imy 0.44MB、cacert.pem、
+  app.imy、build.json、requirements-<abi>.imy）。
+- **验收**：CI 绿；release 资产含 `module-python-<abi>-560.zip` 且总包含 7 个分包；
+  下载 APK 核对无 `assets/chaquopy/*.imy` 与 Python 原生库、包体实测下降；
+  真机：未装模块开 .py 源得明确提示；装模块后 .py 源/本地源 .py 正常（待用户验证）。
+
+## 设计
+
+Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但咱们已有自研
+`chaquo/.../Platform.java`（fork 自 AndroidPlatform），拆分收在三处：
+
+1. **构建（app/build.gradle）**：
+   - `packaging.jniLibs.excludes` 加 9 个 Python 原生库（×2 ABI），与现有 6 模块同法。
+   - `androidResources.ignoreAssetsPatterns` = AGP 默认表 + `!chaquopy`，把
+     `assets/chaquopy/` 整目录排除出 APK（aapt --ignore-assets 按目录名匹配）。
+   - `packageModules*` 增加 python 分包：原生库从 merged native libs 产物里按
+     文件名+ABI 目录搜索（同 DV 渲染器的布局无关搜索，排除 stripped）；
+     chaquopy assets 从 merged assets 产物里找 `chaquopy/build.json` 所在目录，
+     打成内层 `chaquopy-assets.zip`（条目为 `assets/chaquopy/<相对路径>`）。
+     分包文件 = 9 个 .so + `chaquopy-assets.zip`，manifest/sha256/总包机制不变。
+2. **运行时（chaquo Platform.java）**：按模块目录约定 `getDir("modules")/python/`
+   （与 app 侧 ModuleManager 同约定，chaquo 不反向依赖 app）：
+   - 若 `chaquopy-assets.zip` 存在，先 `AssetManager.addAssetPath(该 zip)`，
+     再读 build.json / 提取 bootstrap 等 assets——`java.android.initialize`
+     内部的 AssetFinder 走同一个 AssetManager，app/requirements/stdlib-<abi>
+     三个 .imy 因此能从模块 zip 读到。
+   - 原生库：模块目录有 .so 时按依赖顺序 `System.load(绝对路径)`
+     （crypto_python → ssl_python → sqlite3_python → python3.10 →
+     chaquopy_java → 三个 *_chaquopy stub → python3；DT_NEEDED 已 readelf 核对），
+     否则回退 `System.loadLibrary`（debug/过渡期包内仍有库时走老路）。
+3. **未装提示（app 侧）**：`ModuleManager.requireInstalled` 在三个 Python 入口构造前
+   把关——`PyLoader`（.py 站源/本地源）、`PythonSubtitleScriptRuntime`（字幕脚本）、
+   `VodResolveService`（隔离进程预载）。未装或开关关时抛
+   `IllegalStateException("Python 模块未安装，请到模块里面下载 Python")`，
+   与 VLC/实时字幕的既有提示同形；模块入口：设置 → 模块 → Python 行在线下载/本地导入。
+
+## 同步上游注意事项
+
+- `chaquo/src/main/java/.../Platform.java`、`chaquo/build.gradle`、
+  `chaquo/requirements.txt` 是上游文件：上游改 Python 运行时（版本、requirements、
+  wheelhouse、Platform 逻辑）时，合并后必须复核本文件的三处拆分点：
+  build.gradle 的 excludes/ignoreAssetsPatterns/packageModules python 分支、
+  Platform 的 addAssetPath 与 System.load 分支、ModuleDefinition.PYTHON 的文件清单
+  （Python 版本变了 libpython3.10.so 文件名会变，清单与 loadOrder 要同步改）。
+- requirements 增删包只影响 requirements-common.imy 大小，不影响拆分结构。
+- 若上游把 Platform 改回官方 AndroidPlatform，本拆分失效，须重新评估。
+
+## 未验证项
+
+- `ignoreAssetsPatterns` 的 `!chaquopy` 在 AGP 9.2.1 是否真把整目录排除：
+  以 CI 后下载 APK 实查为准，不成立则迭代。
+- merged assets / merged native libs 中间产物布局：packageModules 用全树搜索兜底，
+  找不到会 loud 失败（GradleException），不会静默发空包。
+- addAssetPath 后 AssetFinder/ctypes find_library 在真机上的行为：只能真机验。
+- armeabi-v7a 同理（文件清单同名，大小不同）。

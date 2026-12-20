@@ -4,6 +4,8 @@ import android.text.TextUtils;
 
 import com.github.aiyingshi.osc.tv.App;
 import com.github.aiyingshi.osc.tv.chaquo.Loader;
+import com.github.aiyingshi.osc.tv.module.ModuleDefinition;
+import com.github.aiyingshi.osc.tv.module.ModuleManager;
 import com.github.aiyingshi.osc.tv.setting.PreloadSetting;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
@@ -22,7 +24,13 @@ public class PyLoader {
     private final ConcurrentHashMap<String, Revision> revisions = new ConcurrentHashMap<>();
 
     public PyLoader() {
-        this(new Loader());
+        this(createLoader());
+    }
+
+    /** Python 是可选模块：未装时明确提示去模块页下载，不静默失败（docs/python-module.md）。 */
+    private static Loader createLoader() {
+        ModuleManager.requireInstalled(App.get(), ModuleDefinition.PYTHON);
+        return new Loader();
     }
 
     PyLoader(PyLoader previous) {

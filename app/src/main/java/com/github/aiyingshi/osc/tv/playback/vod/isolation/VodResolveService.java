@@ -16,6 +16,8 @@ import android.os.RemoteException;
 
 import com.github.aiyingshi.osc.tv.playback.origin.OriginStorageContext;
 import com.github.aiyingshi.osc.tv.chaquo.Loader;
+import com.github.aiyingshi.osc.tv.module.ModuleDefinition;
+import com.github.aiyingshi.osc.tv.module.ModuleManager;
 import com.github.catvod.Init;
 import com.github.catvod.Proxy;
 import com.github.catvod.utils.Path;
@@ -108,6 +110,8 @@ public final class VodResolveService extends Service {
             server.start(3_000, true);
             Proxy.setLoopbackLease(server.getListeningPort(), lease);
             progress(remote, lease, 1);
+            // Python 是可选模块：未装时明确失败，主进程入口已先给用户提示。
+            ModuleManager.requireInstalled(this, ModuleDefinition.PYTHON);
             var loader = new Loader();
             progress(remote, lease, 2);
             var spider = loader.initSnapshot(script, site, extend, selected -> {

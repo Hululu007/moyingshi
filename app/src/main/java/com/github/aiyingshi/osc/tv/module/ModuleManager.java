@@ -145,6 +145,18 @@ public final class ModuleManager {
     }
 
     /**
+     * 功能入口把关：模块未安装或开关关闭时抛明确提示（与 VLC/实时字幕同形），
+     * 调用方把异常原样浮到 UI，用户按提示去设置 → 模块下载，不静默失败。
+     */
+    public static void requireInstalled(Context context, ModuleDefinition definition) {
+        ModuleManager manager = getInstance(context);
+        if (!manager.isEnabled(definition.id) || !manager.isInstalled(definition.id)) {
+            throw new IllegalStateException(
+                    definition.displayName + " 模块未安装，请到模块里面下载 " + definition.displayName);
+        }
+    }
+
+    /**
      * 模块启用开关（默认开），存在 SharedPreferences，键 {@code module_enabled_<id>}。
      * 关 = 当作未安装处理（内核选择、设置入口不再把它当可用项），文件保留在磁盘上，
      * 再打开不用重新下载，直接恢复可用。未知 id 一律当作启用，不拦旧逻辑。
@@ -261,7 +273,7 @@ public final class ModuleManager {
                 + definition.zipName(abi(), appVersionCode());
     }
 
-    /** 总包的下载地址（一次下全 6 个模块）。 */
+    /** 总包的下载地址（一次下全 7 个模块）。 */
     public String totalBundleUrl(String tag) {
         return "https://github.com/" + REPO + "/releases/download/" + tag + "/"
                 + ModuleDefinition.totalBundleName(abi(), appVersionCode());
@@ -293,7 +305,7 @@ public final class ModuleManager {
         callback.onFinished(results, null);
     }
 
-    /** 下载并安装总包（一次装全 6 个模块；某个分包失败不影响其他分包）。 */
+    /** 下载并安装总包（一次装全 7 个模块；某个分包失败不影响其他分包）。 */
     public void downloadAndInstallAll(ModuleProgress.CancellationToken cancel,
                                       DownloadCallback callback) {
         String tag = releaseTag();
