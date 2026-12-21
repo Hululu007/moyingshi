@@ -391,3 +391,9 @@
 另有一处非代码问题（不用修，留待观察）：MobileArm64 job 两次都在配置阶段失败，`Plugin [id: 'com.android.application', version: '9.2.1'] was not found`，插件仓库（Gradle Central Plugin Repository / Google / aliyun）均未解析到；其余 3 个 job 配置正常，应是该 runner 的网络抖动，重跑大概率过；下次重编若还这样再查。
 
 下次构建仍待验证：packageModules 产出每 ABI 6 分包 + 总包（release 共 14 个 zip）；基础包实测体积（估算约 74MB）；DV 模块 zip 里的 `libexo_dovi_renderer.so` 是否未 strip、与 APK 里的一致。
+
+## 模块原生库 SONAME 检查（2026-12-21，第 153 版）
+
+模块目录不在 linker namespace 搜索路径里：无 SONAME 的库按全路径 `System.load` 预载后不按名字登记，按名字找它的一方（DT_NEEDED 依赖方或 `System.loadLibrary` 调用方）都命中不了。已实测两例：`libpython3.10.so`（Chaquopy 原样无 SONAME，第 152 版真机报错后打包补 SONAME，见 `docs/python-module.md`）；`libdovi_android.so`（exoplayerhdrutils 0.4.0 AAR 原样无 SONAME，双 ABI 实查；`LibDovi` 构造器 `System.loadLibrary("dovi_android")` 按名字加载，失败被 RPU 转换回落 catch 吞掉静默降级）。同日审计其余模块包（mpv/VLC/ijk/Sherpa/LUT）SONAME 均齐全。
+
+修法固化在 `app/build.gradle` 的 `packageModules`：全部模块 `.so` 收割副本打包前做 SONAME 检查，缺失的用 patchelf（固定版本+哈希）补 `SONAME=文件名` 并校验，manifest 哈希按补后算；已有 SONAME 一律不动（MPV `libmv*`/`libmw*` 命名空间分离靠原 SONAME）。已装旧杜比视界模块须重新下载新版模块包才生效。
