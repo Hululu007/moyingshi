@@ -33,6 +33,7 @@ import com.github.aiyingshi.osc.tv.player.exo.ExoAudioOutputState;
 import com.github.aiyingshi.osc.tv.player.exo.ExoAudioSpeedTransition;
 import com.github.aiyingshi.osc.tv.player.exo.ExoSpeedAudioRenderer;
 import com.github.aiyingshi.osc.tv.player.exo.ExoDecoderRuntimeProfiles;
+import com.github.aiyingshi.osc.tv.player.DolbyVisionFormatLabel;
 import com.github.aiyingshi.osc.tv.player.exo.ExoDecoderRuntimeSession;
 import com.github.aiyingshi.osc.tv.player.exo.ExoCompressedAudioDirectPolicy;
 import com.github.aiyingshi.osc.tv.player.exo.ExoDolbyVisionPlaybackState;
@@ -127,6 +128,14 @@ public class ExoPlayerEngine implements PlayerEngine {
         @Override
         public void onRenderedFirstFrame() {
             firstFrameRendered = true;
+            if (SpiderDebug.isEnabled()) {
+                var dv = dolbyVisionPlaybackState.snapshot();
+                if (dv.sourceFormat() != null) {
+                    SpiderDebug.log("exo-dv", "first frame: %s",
+                            DolbyVisionFormatLabel.codecText(
+                                    getVideoPlaybackDetails(), dv.dualLayerJoined(), dv.rpuElType()));
+                }
+            }
             recordDecoderRuntimeFirstFrame();
             tunnelingWatchdog.onFirstFrame();
             App.removeCallbacks(tunnelingWatchdogRunnable);
@@ -1305,7 +1314,8 @@ public class ExoPlayerEngine implements PlayerEngine {
         ExoDolbyVisionPlaybackState.Snapshot fallback =
                 dolbyVisionPlaybackState.snapshot();
         boolean transformed = fallback.hdr10FallbackActive()
-                || fallback.p81ConversionActive();
+                || fallback.p81ConversionActive()
+                || fallback.nativePassthroughActive();
         Format selected = TrackUtil.explicitlySelectedFormat(
                 getCurrentTracks(), C.TRACK_TYPE_VIDEO);
         Format runtime = currentAnalyticsSession
