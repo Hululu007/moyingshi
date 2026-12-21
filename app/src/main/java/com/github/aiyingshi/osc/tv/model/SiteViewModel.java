@@ -13,6 +13,7 @@ import com.github.aiyingshi.osc.tv.bean.Result;
 import com.github.aiyingshi.osc.tv.bean.Site;
 import com.github.aiyingshi.osc.tv.event.RefreshEvent;
 import com.github.aiyingshi.osc.tv.exception.ExtractException;
+import com.github.aiyingshi.osc.tv.module.ModuleNotInstalledException;
 import com.github.aiyingshi.osc.tv.playback.PlaybackResult;
 import com.github.aiyingshi.osc.tv.playback.vod.VodPlayRequest;
 import com.github.aiyingshi.osc.tv.playback.vod.VodPlaybackController;
@@ -46,6 +47,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -205,10 +207,21 @@ public class SiteViewModel extends ViewModel {
         if (notifyCategories && success) RefreshEvent.homeContentLoaded(siteKey, safe);
     }
 
+    /**
+     * 能原样给用户看的错误文案：爬虫提取失败（ExtractException）与可选模块未安装
+     * （ModuleNotInstalledException，如没装 Python 模块开 .py 源）。其余异常仍按
+     * 原有行为吞成空白，不把内部错误细节弹给用户。
+     */
+    private static String userMessage(Throwable error) {
+        if (error instanceof ExtractException) return error.getMessage();
+        ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
+        return missing != null ? missing.getMessage() : null;
+    }
+
     private void handleHomeError(Throwable error) {
         boolean publish = loadingHome;
         loadingHome = false;
-        String message = error instanceof ExtractException ? error.getMessage() : null;
+        String message = userMessage(error);
         if (publish) result.setValue(message != null ? Result.error(message) : Result.empty());
         if (message != null) errorNotifier.accept(message);
         error.printStackTrace();
@@ -294,7 +307,8 @@ public class SiteViewModel extends ViewModel {
                         Source.get().cancel(source);
                         return;
                     }
-                    Result failure = error instanceof ExtractException ? Result.error(error.getMessage()) : Result.empty();
+                    String message = userMessage(error);
+                    Result failure = message != null ? Result.error(message) : Result.empty();
                     App.post(() -> {
                         try {
                             if (!source.canceled() && Source.get().isCurrent(source) && playback.applyPlayback(new PlaybackResult<>(request, failure), player::setValue)) {
@@ -476,6 +490,9 @@ public class SiteViewModel extends ViewModel {
             // generation so an uncooperative old worker cannot starve the next search;
             // shutdownNow() remains best-effort because the JVM cannot forcibly stop it.
             ListeningExecutorService executor = searchExecutor = Task.newSearchExecutor(Setting.getSearchThread());
+            // 聚合搜索逐站吞错是设计（其余站继续出结果），但模块未装（如没装 Python
+            // 模块时 .py 站）用户必须知道原因：本轮只提示一次，不逐站刷屏。
+            AtomicBoolean modulePromptShown = new AtomicBoolean();
             for (Site site : tasks) {
                 long start = System.currentTimeMillis();
                 FluentFuture<Result> future = FluentFuture.from(executor.submit(SearchTask.create(site, keyword, quick))).withTimeout(Constant.TIMEOUT_SEARCH, TimeUnit.MILLISECONDS, Task.scheduler());
@@ -491,6 +508,11 @@ public class SiteViewModel extends ViewModel {
                             if (searchEpoch.get() != epoch) return;
                             if (error instanceof CancellationException) return;
                             SiteHealthStore.recordSearch(site, false, 0, System.currentTimeMillis() - start, error.getMessage());
+                            ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
+                            if (missing != null && modulePromptShown.compareAndSet(false, true)) {
+                                // 回调在搜索执行器线程，Toast 必须切回主线程。
+                                App.post(() -> errorNotifier.accept(missing.getMessage()));
+                            }
                             postSearchProgress(epoch, completed, total);
                             error.printStackTrace();
                         }
@@ -549,7 +571,8 @@ public class SiteViewModel extends ViewModel {
                 error -> {
                     if (taskId.get() != currentId) return;
                     if (error instanceof CancellationException) return;
-                    Result failure = error instanceof ExtractException ? Result.error(error.getMessage()) : Result.empty();
+                    String message = userMessage(error);
+                    Result failure = message != null ? Result.error(message) : Result.empty();
                     if (type == TaskType.PLAYER) App.post(() -> {
                         if (taskId.get() != currentId) return;
                         if (onError != null) onError.accept(error);

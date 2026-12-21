@@ -12,6 +12,7 @@ import com.github.aiyingshi.osc.tv.bean.EpgData;
 import com.github.aiyingshi.osc.tv.bean.Live;
 import com.github.aiyingshi.osc.tv.bean.Result;
 import com.github.aiyingshi.osc.tv.exception.ExtractException;
+import com.github.aiyingshi.osc.tv.module.ModuleNotInstalledException;
 import com.github.aiyingshi.osc.tv.utils.Task;
 import com.google.common.util.concurrent.FluentFuture;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -74,7 +75,8 @@ public class LiveViewModel extends ViewModel {
             setTimeZone(item);
             return item;
         }, live::postValue, error -> {
-            if (error instanceof ExtractException) url.postValue(Result.error(error.getMessage()));
+            String message = userMessage(error);
+            if (message != null) url.postValue(Result.error(message));
             else live.postValue(new Live());
         });
     }
@@ -96,8 +98,16 @@ public class LiveViewModel extends ViewModel {
     }
 
     private void handleUrlError(Throwable t) {
-        if (t instanceof ExtractException) url.postValue(Result.error(t.getMessage()));
+        String message = userMessage(t);
+        if (message != null) url.postValue(Result.error(message));
         else url.postValue(new Result());
+    }
+
+    /** 能原样给用户看的错误文案（与 SiteViewModel 同口径）：提取失败与模块未安装。 */
+    private static String userMessage(Throwable error) {
+        if (error instanceof ExtractException) return error.getMessage();
+        ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
+        return missing != null ? missing.getMessage() : null;
     }
 
     private void setTimeZone(Live live) {

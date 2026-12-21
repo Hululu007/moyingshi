@@ -45,9 +45,16 @@ Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但
      否则回退 `System.loadLibrary`（debug/过渡期包内仍有库时走老路）。
 3. **未装提示（app 侧）**：`ModuleManager.requireInstalled` 在三个 Python 入口构造前
    把关——`PyLoader`（.py 站源/本地源）、`PythonSubtitleScriptRuntime`（字幕脚本）、
-   `VodResolveService`（隔离进程预载）。未装或开关关时抛
-   `IllegalStateException("Python 模块未安装，请到模块里面下载 Python")`，
-   与 VLC/实时字幕的既有提示同形；模块入口：设置 → 模块 → Python 行在线下载/本地导入。
+   `VodResolveService`（隔离进程预载）。未装或开关关时抛专用异常
+   `ModuleNotInstalledException`（文案「Python 模块未安装，请到 设置 → 模块 下载 Python」）；
+   模块入口：设置 → 模块 → Python 行在线下载/本地导入。
+   - 第 148 版真机实证：抛裸 `IllegalStateException` 时，SiteViewModel 三处与
+     LiveViewModel 两处错误处理只放行 ExtractException、其余吞成空白页，用户开
+     .py 源只看到一片空白（2026-12-21 用户确认）。第 149 版起错误处理用
+     `ModuleNotInstalledException.find()`（沿 cause 链）识别并原样浮提示：
+     首页/分类/详情/单站搜索/播放走 Result.error 文案，聚合搜索每轮 Notify 一次，
+     直播解析/取址同理；字幕脚本工厂改懒构造、install 不包装该异常。
+     以后新增模块把关入口必须抛这个类型，别退回裸异常。
 
 ## 同步上游注意事项
 

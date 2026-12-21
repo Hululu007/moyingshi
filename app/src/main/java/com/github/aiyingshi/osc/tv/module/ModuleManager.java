@@ -145,14 +145,14 @@ public final class ModuleManager {
     }
 
     /**
-     * 功能入口把关：模块未安装或开关关闭时抛明确提示（与 VLC/实时字幕同形），
-     * 调用方把异常原样浮到 UI，用户按提示去设置 → 模块下载，不静默失败。
+     * 功能入口把关：模块未安装或开关关闭时抛 {@link ModuleNotInstalledException}
+     * 明确提示。必须是这个专用类型：各链路错误处理只放行能给用户看的异常，
+     * 裸 IllegalStateException 会被吞成空白页（第 148 版真机实证）。
      */
     public static void requireInstalled(Context context, ModuleDefinition definition) {
         ModuleManager manager = getInstance(context);
         if (!manager.isEnabled(definition.id) || !manager.isInstalled(definition.id)) {
-            throw new IllegalStateException(
-                    definition.displayName + " 模块未安装，请到模块里面下载 " + definition.displayName);
+            throw new ModuleNotInstalledException(definition);
         }
     }
 

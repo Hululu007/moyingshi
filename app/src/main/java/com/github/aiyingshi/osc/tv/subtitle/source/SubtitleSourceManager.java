@@ -1,5 +1,6 @@
 package com.github.aiyingshi.osc.tv.subtitle.source;
 
+import com.github.aiyingshi.osc.tv.module.ModuleNotInstalledException;
 import com.github.aiyingshi.osc.tv.subtitle.provider.SubtitleProviderRegistry;
 import com.github.aiyingshi.osc.tv.subtitle.provider.T3SubtitleProvider;
 
@@ -38,6 +39,11 @@ public final class SubtitleSourceManager {
                 provider.initialize(SubtitleSubscription.resolve(baseUrl, source.getExt()));
                 staged.add(provider);
             }
+        } catch (ModuleNotInstalledException missing) {
+            // 模块未装（如 Python 字幕脚本没装 Python 模块）原样上抛，
+            // 让调用方把「去 设置 → 模块 下载」提示浮到界面，不包装吞掉。
+            destroy(staged);
+            throw missing;
         } catch (Exception error) {
             destroy(staged);
             throw new IllegalStateException("Unable to initialize subtitle subscription", error);
