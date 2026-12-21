@@ -51,6 +51,8 @@ public class CastActivity extends PlaybackActivity implements CustomKeyDownVod.L
     private ActivityCastBinding mBinding;
     private DLNARendererService mRenderer;
     private CustomKeyDownVod mKeyDown;
+    private PlayerManager mTemporarySpeedManager;
+    private long mTemporarySpeedToken;
     private String mPlaybackKey;
     private CastAction mAction;
     private Runnable mR1;
@@ -352,6 +354,7 @@ public class CastActivity extends PlaybackActivity implements CustomKeyDownVod.L
     }
 
     private void onPaused() {
+        onSpeedEnd();
         cancelKeySeek();
         controller().pause();
     }
@@ -480,6 +483,14 @@ public class CastActivity extends PlaybackActivity implements CustomKeyDownVod.L
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (mKeyDown != null && event.isCanceled()) {
+            mKeyDown.releaseSpeed();
+            onSpeedEnd();
+        }
+        if (mKeyDown != null && mKeyDown.isChangingSpeed() && KeyUtil.isActionUp(event) && KeyUtil.isUpKey(event)) {
+            mKeyDown.releaseSpeed();
+            return true;
+        }
         if (KeyUtil.isActionDown(event) && (isVisible(mBinding.control.getRoot()) || (!KeyUtil.isLeftKey(event) && !KeyUtil.isRightKey(event) && !KeyUtil.isBackKey(event)))) cancelKeySeek();
         if (KeyUtil.isActionDown(event) && KeyUtil.isBackKey(event)) {
             boolean preview = isVisible(mBinding.widget.center);
@@ -531,17 +542,32 @@ public class CastActivity extends PlaybackActivity implements CustomKeyDownVod.L
 
     @Override
     public void onSpeedUp() {
-        if (!player().isPlaying()) return;
+        onSpeedEnd();
+        if (!isServiceReady() || !isOwner() || isPlaybackExiting() || isFinishing() || isDestroyed()
+                || player().isReleased() || player().isEmpty() || !player().isPlaying()) return;
+        PlayerManager manager = player();
+        long token = manager.beginTemporarySpeed(PlayerSetting.getSpeed());
+        if (token == 0) return;
+        mTemporarySpeedManager = manager;
+        mTemporarySpeedToken = token;
         mBinding.widget.speed.setVisibility(View.VISIBLE);
         mBinding.widget.speed.startAnimation(ResUtil.getAnim(R.anim.forward));
-        mBinding.control.action.speed.setText(player().setSpeed(PlayerSetting.getSpeed()));
+        mBinding.control.action.speed.setText(manager.getSpeedText());
     }
 
     @Override
     public void onSpeedEnd() {
+        PlayerManager manager = mTemporarySpeedManager;
+        long token = mTemporarySpeedToken;
+        mTemporarySpeedManager = null;
+        mTemporarySpeedToken = 0;
+        if (manager != null) manager.endTemporarySpeed(token);
+        if (mBinding == null) return;
         mBinding.widget.speed.clearAnimation();
         mBinding.widget.speed.setVisibility(View.GONE);
-        mBinding.control.action.speed.setText(player().setSpeed(PlayerSetting.getDefaultSpeed()));
+        if (manager != null && service() != null && player() == manager && isOwner()) {
+            mBinding.control.action.speed.setText(manager.getSpeedText());
+        }
     }
 
     @Override
@@ -579,6 +605,8 @@ public class CastActivity extends PlaybackActivity implements CustomKeyDownVod.L
 
     @Override
     protected void onStop() {
+        onSpeedEnd();
+        if (mKeyDown != null) mKeyDown.releaseSpeed();
         cancelKeySeek();
         super.onStop();
         if (PlayerSetting.isBackgroundOff()) mClock.stop();
@@ -597,6 +625,22 @@ public class CastActivity extends PlaybackActivity implements CustomKeyDownVod.L
         }
     }
 
+    @Override
+    protected void onPause() {
+        if (mKeyDown != null) mKeyDown.releaseSpeed();
+        onSpeedEnd();
+        super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) {
+            if (mKeyDown != null) mKeyDown.releaseSpeed();
+            onSpeedEnd();
+        }
+    }
+
     private void releaseRenderer() {
         if (mRenderer == null) return;
         mRenderer.setDlnaActive(false);
@@ -605,6 +649,7 @@ public class CastActivity extends PlaybackActivity implements CustomKeyDownVod.L
 
     @Override
     protected void onDestroy() {
+        onSpeedEnd();
         cancelKeySeek();
         mClock.release();
         releaseRenderer();

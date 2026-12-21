@@ -468,6 +468,8 @@ private boolean runtimeHasSourceBundle;
     private static final long TV_TOUCH_SEEK_SCALE = 50L;
 
     private CustomKeyDownVod mKeyDown;
+    private PlayerManager mTemporarySpeedManager;
+    private long mTemporarySpeedToken;
     private AudioManager mTvAudioManager;
     private int mTvTouchAxis;
     private boolean mTvTouchMulti;
@@ -9894,6 +9896,7 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void onPaused() {
+        onSpeedEnd();
         cancelKeySeek();
         controller().pause();
     }
@@ -9967,6 +9970,7 @@ private boolean runtimeHasSourceBundle;
         if (!hasFocus) {
             cancelTvTouch();
             mKeyDown.releaseSpeed();
+            onSpeedEnd();
         }
         if (!hasFocus || mDialogReturnFocus == null) return;
         View target = mDialogReturnFocus;
@@ -10081,6 +10085,14 @@ private boolean runtimeHasSourceBundle;
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (mKeyDown != null && event.isCanceled()) {
+            mKeyDown.releaseSpeed();
+            onSpeedEnd();
+        }
+        if (mKeyDown.isChangingSpeed() && KeyUtil.isActionUp(event) && KeyUtil.isUpKey(event)) {
+            mKeyDown.releaseSpeed();
+            return true;
+        }
         if (KeyUtil.isActionDown(event) && (!isFullscreen() || isVisible(mBinding.control.getRoot()) || isVisible(mBinding.lutQuick) || (!KeyUtil.isLeftKey(event) && !KeyUtil.isRightKey(event) && !KeyUtil.isBackKey(event)))) cancelKeySeek();
         if (KeyUtil.isActionDown(event) && KeyUtil.isBackKey(event)) {
             boolean preview = isVisible(mBinding.widget.center);
@@ -10092,11 +10104,6 @@ private boolean runtimeHasSourceBundle;
             return true;
         }
         if (KeyUtil.isActionUp(event) && KeyUtil.isBackKey(event) && mBinding.lutQuick.hideIfVisible()) return true;
-        if (mKeyDown.isChangingSpeed() && KeyUtil.isActionUp(event) && KeyUtil.isUpKey(event)) {
-            mKeyDown.releaseSpeed();
-            if (isVisible(mBinding.lutQuick)) return dispatchLutQuickKey(event);
-            return true;
-        }
         if (isVisible(mBinding.lutQuick)) return dispatchLutQuickKey(event);
         if (isFullscreen() && KeyUtil.isMenuKey(event)) {
             cancelKeySeek();
@@ -10298,17 +10305,32 @@ private boolean runtimeHasSourceBundle;
 
     @Override
     public void onSpeedUp() {
-        if (!player().isPlaying()) return;
+        onSpeedEnd();
+        if (!isServiceReady() || !isOwner() || isPlaybackExiting() || isFinishing() || isDestroyed()
+                || player().isReleased() || player().isEmpty() || !player().isPlaying()) return;
+        PlayerManager manager = player();
+        long token = manager.beginTemporarySpeed(PlayerSetting.getSpeed());
+        if (token == 0) return;
+        mTemporarySpeedManager = manager;
+        mTemporarySpeedToken = token;
         mBinding.widget.speed.setVisibility(View.VISIBLE);
         mBinding.widget.speed.startAnimation(ResUtil.getAnim(R.anim.forward));
-        mBinding.control.action.speed.setText(player().setSpeed(PlayerSetting.getSpeed()));
+        mBinding.control.action.speed.setText(manager.getSpeedText());
     }
 
     @Override
     public void onSpeedEnd() {
+        PlayerManager manager = mTemporarySpeedManager;
+        long token = mTemporarySpeedToken;
+        mTemporarySpeedManager = null;
+        mTemporarySpeedToken = 0;
+        if (manager != null) manager.endTemporarySpeed(token);
+        if (mBinding == null) return;
         mBinding.widget.speed.clearAnimation();
         mBinding.widget.speed.setVisibility(View.GONE);
-        mBinding.control.action.speed.setText(player().setSpeed(getPlaybackSpeed()));
+        if (manager != null && service() != null && player() == manager && isOwner()) {
+            mBinding.control.action.speed.setText(manager.getSpeedText());
+        }
     }
 
     @Override
@@ -10543,6 +10565,7 @@ private boolean runtimeHasSourceBundle;
 
     @Override
     protected void onStop() {
+        onSpeedEnd();
         applyMetadataContent(MetadataDetailContent.EMPTY);
         mNextEpisodePreloadForeground = false;
         resetNextEpisodePreload();
@@ -10599,6 +10622,8 @@ private boolean runtimeHasSourceBundle;
     }
     @Override
     protected void onPause() {
+        if (mKeyDown != null) mKeyDown.releaseSpeed();
+        onSpeedEnd();
         if (isFinishing() && !isChangingConfigurations()) persistOriginProgress(true);
         super.onPause();
     }
@@ -10609,6 +10634,7 @@ private boolean runtimeHasSourceBundle;
         mDanmakuRetired = true;
         invalidateAutoDanmaku();
         cancelKeySeek();
+        onSpeedEnd();
         closeMetadataSession();
         invalidateShortDramaQueue("destroy");
         cancelPendingEpisodeGridFocus();

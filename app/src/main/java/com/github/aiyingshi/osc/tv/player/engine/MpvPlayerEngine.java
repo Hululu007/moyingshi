@@ -725,6 +725,33 @@ public class MpvPlayerEngine implements PlayerEngine {
         player.setLutPreviewProgress(progress);
     }
 
+    public boolean applyAudioEnhancement(com.github.aiyingshi.osc.tv.player.AudioEnhancementPresets preset, boolean normalize) {
+        com.github.aiyingshi.osc.tv.player.AudioEnhancementPresets safePreset = preset == null
+                ? com.github.aiyingshi.osc.tv.player.AudioEnhancementPresets.OFF : preset;
+        try {
+            String outFormat = MPVLib.getPropertyString("audio-out-params/format");
+            String af = safePreset.audioFilterForOutput(normalize, outFormat);
+            MPVLib.setPropertyString("af", af);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public boolean applyAnime4kShaders(java.util.List<String> shaderPaths) {
+        try {
+            String arg = com.github.aiyingshi.osc.tv.player.Anime4kPresetPolicy.buildShaderArgument(shaderPaths, false);
+            MPVLib.setPropertyString("glsl-shaders", arg);
+            return true;
+        } catch (Throwable ignored) {
+            try {
+                MPVLib.setPropertyString("glsl-shaders", "");
+            } catch (Throwable ignoredClear) {
+            }
+            return false;
+        }
+    }
+
     @Override
     public PlayerCacheState getCacheState() {
         return player.getCacheState();
