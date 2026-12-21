@@ -67,6 +67,25 @@ Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但
 - requirements 增删包只影响 requirements-common.imy 大小，不影响拆分结构。
 - 若上游把 Platform 改回官方 AndroidPlatform，本拆分失效，须重新评估。
 
+## 第 151 版真机根因：libpython3.10.so 无 SONAME（2026-12-21）
+
+用户装好模块开 .py 源：一个源弹了脚本 Toast 后首页空白，另一个源明确报
+`UnsatisfiedLinkError: dlopen failed: library "libpython3.10.so" not found:
+needed by .../app_modules/python/libchaquopy_java.so`。
+
+根因：9 个 Chaquopy 原生库里只有 `libpython3.10.so` 没有 SONAME（readelf 实测，
+其余 8 个都有）。在 APK 里时 nativeLibraryDir 在 linker namespace 搜索路径中，
+DT_NEEDED 按文件名解析；拆到模块目录后按全路径 `System.load` 预载，无 SONAME
+的库不按名字登记，依赖方（libchaquopy_java.so、libpython3.so 及 bootstrap-native
+扩展）按 `libpython3.10.so` 找不到。收割与加载顺序都没问题，zip 里 9 库齐全。
+
+修复（第 152 版）：`packageModules` 打包时用 patchelf 0.18.0（固定版本+SHA-256
+下载，PATH 有则用现成的）给收割副本 `--set-soname libpython3.10.so` 并
+`--print-soname` 校验，manifest 哈希按补后计算；同步上游若换 Python 版本，
+文件名与此处 soname 要一起改。同时错误浮现补齐：PyLoader init 失败不再降级
+SpiderNull 静默空白，返回抛 ExtractException 的 FailingSpider；SiteViewModel/
+LiveViewModel 放行 PyException（按类名识别）浮「Python 源运行出错：…」。
+
 ## 未验证项
 
 - `ignoreAssetsPatterns` 的 `!chaquopy` 在 AGP 9.2.1 是否真把整目录排除：

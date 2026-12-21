@@ -4,12 +4,16 @@ import android.text.TextUtils;
 
 import com.github.aiyingshi.osc.tv.App;
 import com.github.aiyingshi.osc.tv.chaquo.Loader;
+import com.github.aiyingshi.osc.tv.exception.ExtractException;
 import com.github.aiyingshi.osc.tv.module.ModuleDefinition;
 import com.github.aiyingshi.osc.tv.module.ModuleManager;
 import com.github.aiyingshi.osc.tv.setting.PreloadSetting;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
+import com.github.catvod.crawler.SpiderNull;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -22,6 +26,9 @@ public class PyLoader {
     private volatile String recent;
     private record Revision(Spider spider, String api, String digest) {}
     private final ConcurrentHashMap<String, Revision> revisions = new ConcurrentHashMap<>();
+    /** 最近一次 init 失败（按槽位键）：降级 SpiderNull 会让首页一片空白无提示，
+     *  改为返回抛 ExtractException 的 FailingSpider 把错误浮到界面。 */
+    private final ConcurrentHashMap<String, Throwable> initErrors = new ConcurrentHashMap<>();
 
     public PyLoader() {
         this(createLoader());
@@ -45,6 +52,7 @@ public class PyLoader {
     Runnable retire() {
         Runnable cleanup = spiders.retire();
         revisions.clear();
+        initErrors.clear();
         recent = null;
         return cleanup;
     }
@@ -83,10 +91,11 @@ public class PyLoader {
      */
     public Spider getSpider(String namespace, String key, String api, String ext) {
         String slot = BaseLoader.slot(namespace, key);
-        return spiders.get(slot, () -> loader.spider(api, PreloadSetting.isNextEpisodePreload()), spider -> {
-            spider.siteKey = key;
-            spider.init(App.get(), normalizeExt(ext));
+        Spider spider = spiders.get(slot, () -> loader.spider(api, PreloadSetting.isNextEpisodePreload()), created -> {
+            created.siteKey = key;
+            created.init(App.get(), normalizeExt(ext));
         }, e -> {
+            initErrors.put(slot, e);
             // A failed bridge init is otherwise hard to attribute: SpiderNull then
             // returns "" for every method, so home/category/search just render empty.
             // Record it under the python-spider tag (already routed to the NETWORK
@@ -101,6 +110,55 @@ public class PyLoader {
             // the sibling JsLoader does for its own init failure.
             e.printStackTrace();
         });
+        if (spider instanceof SpiderNull) {
+            Throwable error = initErrors.get(slot);
+            // init 失败降级成 SpiderNull 时每个方法都返回 ""，首页只剩一片空白、
+            // 用户无从知道原因（2026-12-21 真机：装好 Python 模块开 .py 源空白）。
+            // 改返回 FailingSpider：内容方法抛 ExtractException，SiteViewModel
+            // 已放行该类型，错误文案能原样浮到界面。失败不缓存，下次访问仍重试。
+            if (error != null) return new FailingSpider(key, error);
+            return spider;
+        }
+        initErrors.remove(slot);
+        return spider;
+    }
+
+    /** init 失败的占位 spider：内容方法统一抛带原因的 ExtractException，不静默空白。 */
+    static final class FailingSpider extends Spider {
+
+        private final String message;
+
+        FailingSpider(String key, Throwable error) {
+            this.siteKey = key;
+            this.message = "Python 源加载失败：" + brief(error);
+        }
+
+        private ExtractException fail() {
+            return new ExtractException(message);
+        }
+
+        @Override public String homeContent(boolean filter) throws Exception { throw fail(); }
+        @Override public String homeVideoContent() throws Exception { throw fail(); }
+        @Override public String categoryContent(String tid, String pg, boolean filter, HashMap<String, String> extend) throws Exception { throw fail(); }
+        @Override public String detailContent(List<String> ids) throws Exception { throw fail(); }
+        @Override public String searchContent(String key, boolean quick) throws Exception { throw fail(); }
+        @Override public String searchContent(String key, boolean quick, String pg) throws Exception { throw fail(); }
+        @Override public String playerContent(String flag, String id, List<String> vipFlags) throws Exception { throw fail(); }
+        @Override public String liveContent(String url) throws Exception { throw fail(); }
+        @Override public String action(String action) throws Exception { throw fail(); }
+        @Override public Object[] proxy(Map<String, String> params) throws Exception { throw fail(); }
+        @Override public boolean manualVideoCheck() { return false; }
+        @Override public boolean isVideoFormat(String url) { return false; }
+    }
+
+    /** 错误摘要：Python traceback 取最后一行（异常类型+消息），其余取类名+消息，截断防刷屏。 */
+    public static String brief(Throwable error) {
+        String text = error.getMessage();
+        if (text == null || text.isBlank()) text = error.getClass().getSimpleName();
+        String[] lines = text.strip().split("\\R");
+        String last = lines[lines.length - 1].strip();
+        if (!last.contains(":")) last = error.getClass().getSimpleName() + ": " + last;
+        return last.length() > 300 ? last.substring(0, 300) + "…" : last;
     }
 
     byte[] verifiedPreloadScript(String key, String api) {

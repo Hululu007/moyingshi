@@ -471,6 +471,60 @@ def findCmakeDoviSo = { String abi, String flavor ->
             "请确认 CMake 构建（buildCMakeRelWithDebInfo[${abi}]）已产出该 .so")
 }
 
+// libpython3.10.so 没有 SONAME（Chaquopy 原样如此）：在 APK 里时靠 nativeLibraryDir
+// 在 linker namespace 搜索路径里、按文件名解析 DT_NEEDED；拆到模块目录后按全路径
+// System.load 预载，依赖方（libchaquopy_java.so / libpython3.so）按名字找不到它，
+// 真机报 UnsatisfiedLinkError: library "libpython3.10.so" not found（2026-12-21 用户
+// 实测，docs/python-module.md）。打包时用 patchelf 给收割副本补 SONAME，预载后即可
+// 按 soname 命中，与其余模块库（都有 SONAME）同理。patchelf 固定版本+哈希下载，
+// 本机 PATH 有则直接用；补完用 --print-soname 校验，不对 loud 失败不发坏包。
+def ensurePatchelf = { File buildDir ->
+    def onPath = ["bash", "-c", "command -v patchelf"].execute()
+    onPath.waitFor()
+    if (onPath.exitValue() == 0) {
+        def found = onPath.inputStream.text.trim()
+        if (!found.isEmpty()) return new File(found)
+    }
+    def dir = new File(buildDir, "patchelf-0.18.0")
+    def exe = new File(dir, "bin/patchelf")
+    if (exe.isFile()) return exe
+    def tarball = new File(buildDir, "patchelf-0.18.0-x86_64.tar.gz")
+    def url = "https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0-x86_64.tar.gz"
+    tarball.parentFile.mkdirs()
+    new URL(url).openStream().withCloseable { input ->
+        java.nio.file.Files.copy(input, tarball.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+    def expected = "ce84f2447fb7a8679e58bc54a20dc2b01b37b5802e12c57eece772a6f14bf3f0"
+    def actual = sha256Hex(tarball)
+    if (actual != expected) {
+        throw new GradleException("patchelf 下载校验失败：期望 ${expected}，实际 ${actual}（${url}）")
+    }
+    dir.mkdirs()
+    def untar = ["tar", "xzf", tarball.absolutePath, "-C", dir.absolutePath].execute()
+    untar.waitFor()
+    if (untar.exitValue() != 0 || !exe.isFile()) {
+        throw new GradleException("patchelf 解包失败：${untar.errorStream.text}")
+    }
+    exe.setExecutable(true)
+    return exe
+}
+
+def patchLibpythonSoname = { File buildDir, File stagedLib ->
+    def patchelf = ensurePatchelf(buildDir)
+    def set = [patchelf.absolutePath, "--set-soname", "libpython3.10.so", stagedLib.absolutePath].execute()
+    set.waitFor()
+    if (set.exitValue() != 0) {
+        throw new GradleException("patchelf --set-soname 失败（${stagedLib}）：${set.errorStream.text}")
+    }
+    def print = [patchelf.absolutePath, "--print-soname", stagedLib.absolutePath].execute()
+    print.waitFor()
+    def soname = print.inputStream.text.trim()
+    if (print.exitValue() != 0 || soname != "libpython3.10.so") {
+        throw new GradleException("libpython3.10.so SONAME 校验失败（${stagedLib}）：print-soname=${soname}")
+    }
+}
+
 def packageModulesAction = { String abi, String flavor ->
     def versionCode = android.defaultConfig.versionCode
     def buildDir = project.layout.buildDirectory.get().asFile
@@ -621,6 +675,12 @@ def packageModulesAction = { String abi, String flavor ->
             }
             def target = new File(moduleStage, name)
             java.nio.file.Files.copy(source.toPath(), target.toPath())
+            // libpython3.10.so 无 SONAME，模块目录预载后依赖方按名字找不到；
+            // 打包副本补 SONAME（见 ensurePatchelf 上方注释），manifest 哈希按补后算。
+            if (moduleId == "python" && name == "libpython3.10.so") {
+                patchLibpythonSoname(buildDir, target)
+                logger.lifecycle("libpython3.10.so 已补 SONAME：${target} (${target.length()} 字节，ABI ${abi})")
+            }
             fileInfos << [name: name, size: target.length(), sha256: sha256Hex(target)]
         }
         def manifest = [

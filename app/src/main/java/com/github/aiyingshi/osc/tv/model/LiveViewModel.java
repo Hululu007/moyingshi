@@ -107,7 +107,14 @@ public class LiveViewModel extends ViewModel {
     private static String userMessage(Throwable error) {
         if (error instanceof ExtractException) return error.getMessage();
         ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
-        return missing != null ? missing.getMessage() : null;
+        if (missing != null) return missing.getMessage();
+        // Python 脚本运行时错误同 SiteViewModel 口径：按类名识别 PyException 并浮提示。
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if ("com.chaquo.python.PyException".equals(cause.getClass().getName())) {
+                return "Python 源运行出错：" + com.github.aiyingshi.osc.tv.api.loader.PyLoader.brief(cause);
+            }
+        }
+        return null;
     }
 
     private void setTimeZone(Live live) {

@@ -215,7 +215,15 @@ public class SiteViewModel extends ViewModel {
     private static String userMessage(Throwable error) {
         if (error instanceof ExtractException) return error.getMessage();
         ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
-        return missing != null ? missing.getMessage() : null;
+        if (missing != null) return missing.getMessage();
+        // Python 脚本运行时错误（homeContent 等抛 PyException）：按类名识别避免
+        // app 直接依赖 Chaquopy 运行时类型；不放行就会被吞成空白无提示。
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if ("com.chaquo.python.PyException".equals(cause.getClass().getName())) {
+                return "Python 源运行出错：" + com.github.aiyingshi.osc.tv.api.loader.PyLoader.brief(cause);
+            }
+        }
+        return null;
     }
 
     private void handleHomeError(Throwable error) {
