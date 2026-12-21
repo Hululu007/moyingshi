@@ -86,6 +86,28 @@ DT_NEEDED 按文件名解析；拆到模块目录后按全路径 `System.load` �
 SpiderNull 静默空白，返回抛 ExtractException 的 FailingSpider；SiteViewModel/
 LiveViewModel 放行 PyException（按类名识别）浮「Python 源运行出错：…」。
 
+## 第 153 版真机仍空白：旁证纠正与诊断版（2026-12-21 晚）
+
+用户纠正：报 `UnsatisfiedLinkError libpython3.10.so not found` 的截图是**另一个
+软件**，不是 AI影视。AI影视真机上 151/152/153 三版表现一致：装模块（153 版导入
+modules-all 总包）开「百合DB库多目录」.py 源，源弹自己的 Toast 后首页空白，
+从未弹过错误；152 版加的 FailingSpider/PyException 错误浮现没触发。SONAME 缺失
+在 AI影视是否真是根因没有独立真机证据，152/153 的补标记只是同类机制修复。
+
+已排除（实查）：153 版 modules-all 总包内嵌 module-python 分包与单独分包哈希
+一致、libpython3.10.so 带 SONAME；本地导入整体删旧目录再搬入、无版本跳过，
+旧文件不会残留。Toast 能弹说明解释器已启动、脚本 init 已执行，失败点在
+homeContent 之后：脚本正常返回空（DB 目录读不到/ext/权限）、30 秒超时、
+返回 JSON 解析失败（IOException）、native 链接失败（LinkageError 是 Error
+不是 Exception）此前都会被吞成空白无提示，152 版错误浮现只覆盖 init 失败与
+PyException，所以没触发。该源在拆模块前（147 版内置）是否正常无记录，未知。
+
+第 154 版诊断：chaquo Spider 记录 init 成功/ext 长度、homeContent 与
+homeVideoContent 返回长度/开头/耗时/异常（python-spider 标签）；SiteApi 记录
+解析后 types/list 计数，Python 源两者都空时抛 ExtractException 浮明确提示；
+SiteViewModel 浮现超时/LinkageError/解析失败。用户复测后按界面文案或日志中心
+python-spider 记录定位，再修对应层。
+
 ## 未验证项
 
 - `ignoreAssetsPatterns` 的 `!chaquopy` 在 AGP 9.2.1 是否真把整目录排除：

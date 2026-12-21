@@ -21,6 +21,7 @@ import com.github.aiyingshi.osc.tv.bean.Vod;
 import com.github.aiyingshi.osc.tv.download.DownloadStore;
 import com.github.aiyingshi.osc.tv.download.DownloadTask;
 import com.github.aiyingshi.osc.tv.event.CatWebEvent;
+import com.github.aiyingshi.osc.tv.exception.ExtractException;
 import com.github.aiyingshi.osc.tv.player.extractor.Thunder;
 import com.github.aiyingshi.osc.tv.utils.TorrentUrl;
 import com.github.aiyingshi.osc.tv.player.PlaybackInputDiagnostics;
@@ -237,6 +238,16 @@ public class SiteApi {
             }
             if (!list.isEmpty()) result.setList(list);
             setTypes(site, result);
+            // 诊断（2026-12-21 真机：.py 源 Toast 后空白、无错误提示，三版一致）：
+            // Python 源分类与列表都为空时不再静默空白，浮明确提示并把计数写进
+            // python-spider 日志，与脚本抛错/超时/解析失败区分开。
+            if (spider.getClass().getName().contains(".chaquo.")) {
+                SpiderDebug.log("python-spider", "home parsed key=%s types=%d list=%d",
+                        site.getKey(), result.getTypes().size(), result.getList().size());
+                if (result.getTypes().isEmpty() && result.getList().isEmpty()) {
+                    throw new ExtractException("Python 源返回空内容（分类和列表都为空），详情见 设置 → 增强功能 → 调试日志 的 python-spider 记录");
+                }
+            }
             return result;
         } else if (site.getType() == 4) {
             ArrayMap<String, String> params = new ArrayMap<>();

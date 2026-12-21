@@ -223,6 +223,22 @@ public class SiteViewModel extends ViewModel {
                 return "Python 源运行出错：" + com.github.aiyingshi.osc.tv.api.loader.PyLoader.brief(cause);
             }
         }
+        // 以下三类此前被吞成空白无提示（2026-12-21 真机 .py 源空白、152 版错误
+        // 浮现没触发）：首页超时、native 库链接失败（Error 不是 Exception，
+        // UnsatisfiedLinkError 在此列）、爬虫返回内容解析失败。浮明确文案，
+        // 与脚本正常返回空内容区分开。
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.util.concurrent.TimeoutException) {
+                return "源加载超时（30 秒无响应），详情见 设置 → 增强功能 → 调试日志";
+            }
+            if (cause instanceof LinkageError) {
+                return "源原生库加载失败：" + com.github.aiyingshi.osc.tv.api.loader.PyLoader.brief(cause);
+            }
+            if (cause instanceof java.io.IOException && cause.getMessage() != null
+                    && cause.getMessage().contains("spider home")) {
+                return "源返回内容无法解析，详情见 设置 → 增强功能 → 调试日志 的 python-spider 记录";
+            }
+        }
         return null;
     }
 

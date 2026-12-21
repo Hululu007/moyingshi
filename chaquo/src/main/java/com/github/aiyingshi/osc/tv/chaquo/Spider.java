@@ -78,16 +78,49 @@ public class Spider extends com.github.catvod.crawler.Spider {
         }
         obj.put("siteKey", siteKey);
         app.callAttr("init", obj, extend);
+        // 诊断（2026-12-21 真机：.py 源弹脚本 Toast 后首页空白、无错误提示，
+        // 151/152/153 三版一致）：init 成功与否、ext 是否传到，必须能在日志中心
+        // python-spider 标签下直接确认，不再靠症状猜失败点。
+        SpiderDebug.log(TAG, "init ok key=%s extLen=%d", siteKey, extend == null ? -1 : extend.length());
     }
 
     @Override
     public String homeContent(boolean filter) {
-        return toStr(app.callAttr("homeContent", obj, filter));
+        return callLogged("homeContent", () -> toStr(app.callAttr("homeContent", obj, filter)));
     }
 
     @Override
     public String homeVideoContent() {
-        return toStr(app.callAttr("homeVideoContent", obj));
+        return callLogged("homeVideoContent", () -> toStr(app.callAttr("homeVideoContent", obj)));
+    }
+
+    /**
+     * 首页两调用的诊断包装：记录返回长度与开头片段、异常类型后原样抛出。
+     * 脚本正常返回空 JSON、抛 PyException、还是 native 层 LinkageError，
+     * 三种空白在界面上长得一样，只能靠这条日志区分（2026-12-21 真机空白无提示）。
+     */
+    private String callLogged(String method, java.util.function.Supplier<String> call) {
+        long start = System.currentTimeMillis();
+        try {
+            String result = call.get();
+            SpiderDebug.log(TAG, "%s key=%s len=%d costMs=%d head=%s", method, siteKey,
+                    result == null ? -1 : result.length(), System.currentTimeMillis() - start,
+                    head(result));
+            return result;
+        } catch (Throwable e) {
+            SpiderDebug.log(TAG, "%s failed key=%s costMs=%d error=%s:%s", method, siteKey,
+                    System.currentTimeMillis() - start, e.getClass().getName(), e.getMessage());
+            SpiderDebug.log(TAG, e);
+            if (e instanceof RuntimeException runtime) throw runtime;
+            if (e instanceof Error error) throw error;
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static String head(String text) {
+        if (text == null) return "null";
+        String flat = text.replaceAll("\\s+", " ").strip();
+        return flat.length() > 200 ? flat.substring(0, 200) + "…" : flat;
     }
 
     @Override
