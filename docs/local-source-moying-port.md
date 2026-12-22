@@ -35,3 +35,7 @@
 ## 时间与验证
 - 开始：2026-11-06 15:36 CST。预计本地实现约 40–60 分钟，随后等用户确认再推、再编测试版（构建另计约 20 分钟）。
 - 最便宜的决定性验证：本地无 SDK，编不了。静态验证：全部 XML 解析通过、Java 引用逐项核对（R.id、绑定类、FileChooser、VodConfig 追加点）、git diff 复查；真正编译与设备验证走 GitHub Actions 构建 + 用户手机实测。
+
+## 2026-12-22 无配置独立加载
+- 真机：重置后不加配置源、直接加载本地源会空。根因：无配置地址时 VodConfig 加载直接失败，initSite 永不执行，本地源没并进站表、配置 spider.jar 没加载也没兜底填给空 jar 的 csp 本地源（.html 的 csp_Nostr、配置文件没写 spider 的 csp 站点），jar 加载失败被吞成 SpiderNull 静默空；分类/详情按 key 取源也落空。
+- 修复：无配置但有本地源时 VodConfig.initLocalOnly 独立建站表；getSite 按 key 回查本地源兜底；SiteApi.requireSpider 对 SpiderNull 浮明确提示（缺配置 jar 指路添加配置源）；JsLoader init 失败与 PyLoader 同口径返回 FailingSpider。

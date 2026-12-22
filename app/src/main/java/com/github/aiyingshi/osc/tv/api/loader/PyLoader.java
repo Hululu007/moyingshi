@@ -142,6 +142,11 @@ public class PyLoader {
             this.message = "Python 源加载失败：" + brief(error);
         }
 
+        FailingSpider(String key, String message) {
+            this.siteKey = key;
+            this.message = message;
+        }
+
         private ExtractException fail() {
             return new ExtractException(message);
         }

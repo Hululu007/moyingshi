@@ -24,6 +24,18 @@ public class VodConfigSiteKeyTest {
         assertTrue(((com.github.aiyingshi.osc.tv.bean.Site) method.invoke(config, "missing")).isEmpty());
     }
 
+    @Test
+    public void initLocalOnlyReturnsFalseWithoutLocalSites() throws Exception {
+        // 无配置 + 无本地源：不建站表，调用方按无配置空态处理（添加接口入口），
+        // 不能把空站表当加载成功。测试环境读不到本地源 sites.json，等同无本地源。
+        Method method = VodConfig.class.getDeclaredMethod("initLocalOnly", com.github.aiyingshi.osc.tv.bean.Config.class);
+        method.setAccessible(true);
+        VodConfig config = new VodConfig();
+        Object result = method.invoke(config, new com.github.aiyingshi.osc.tv.bean.Config());
+        assertEquals(Boolean.FALSE, result);
+        assertTrue(config.getSites().isEmpty());
+    }
+
     private static String siteKey(Method method, VodConfig config, String key) throws Exception {
         return ((com.github.aiyingshi.osc.tv.bean.Site) method.invoke(config, key)).getKey();
     }

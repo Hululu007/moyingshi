@@ -42,6 +42,7 @@ import com.github.aiyingshi.osc.tv.utils.VodDetailCache;
 import com.github.aiyingshi.osc.tv.web.WebHomeInlineVodStore;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
+import com.github.catvod.crawler.SpiderNull;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Prefers;
 import com.github.catvod.utils.Util;
@@ -192,6 +193,28 @@ public class SiteApi {
         return site.getType() == 3;
     }
 
+    /**
+     * 取 spider 并拦住静默降级：jar 没加载/加载失败时 JarLoader 抛错被注册表吞成
+     * SpiderNull，每个方法返回 ""，首页分类只剩空白无提示（2026-12-22 真机：
+     * 重置后不加配置源直接加载本地源会空——空 jar 的 csp 本地源靠配置 spider.jar
+     * 兜底，没配置就没 jar）。这里按 api/jar 给明确文案指路，不再静默空。
+     * .py/.js 初始化失败已由各自 Loader 返回 FailingSpider 浮提示，不在此列。
+     */
+    private static Spider requireSpider(@NonNull Site site) throws ExtractException {
+        Spider spider = site.recent().spider();
+        if (spider instanceof SpiderNull) {
+            String api = site.getApi() == null ? "" : site.getApi();
+            if (api.startsWith("csp_") && TextUtils.isEmpty(site.getJar())) {
+                throw new ExtractException("该源需要配置源的 spider.jar 才能加载，请先添加一个配置源（接口）再打开它");
+            }
+            if (api.startsWith("csp_")) {
+                throw new ExtractException("源的 spider.jar 加载失败，详情见 设置 → 增强功能 → 调试日志 的 jar-loader 记录");
+            }
+            throw new ExtractException("源加载失败（api=" + api + "），详情见 设置 → 增强功能 → 调试日志");
+        }
+        return spider;
+    }
+
     @NonNull
     public static AutoCloseable danmaku(@NonNull Uri uri, @NonNull Consumer<JSONObject> emit) throws Exception {
         if (emit == null) throw new IllegalArgumentException("Danmaku listener is required");
@@ -221,7 +244,7 @@ public class SiteApi {
     @NonNull
     private static Result homeContentRaw(@NonNull Site site) throws Exception {
         if (isSpider(site)) {
-            Spider spider = site.recent().spider();
+            Spider spider = requireSpider(site);
             boolean crash = Prefers.getBoolean("crash");
             String home = crash ? "" : spider.homeContent(true);
             String video = crash ? "" : spider.homeVideoContent();
@@ -288,7 +311,7 @@ public class SiteApi {
         SpiderDebug.log("category", "key=%s,tid=%s,page=%s,filter=%s,extend=%s", key, tid, page, filter, extend);
         Site site = VodConfig.get().getSite(key);
         if (isSpider(site)) {
-            Spider spider = site.recent().spider();
+            Spider spider = requireSpider(site);
             String categoryContent = spider.categoryContent(tid, page, filter, extend);
             SpiderDebug.log("category", categoryContent);
             Result result = Result.fromJson(categoryContent);

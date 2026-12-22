@@ -179,6 +179,14 @@ public class VodConfig extends BaseConfig {
 
     @Override
     protected void load(Config config) throws Throwable {
+        // 重置后不加配置源、直接用本地源（2026-12-22 真机：直接加载本地源会空）：
+        // 没有配置地址时以前直接去请求空地址失败，initSite 永不执行——本地源没并进
+        // 站点列表、配置 spider.jar 没加载也没兜底填给空 jar 的本地 csp 源，
+        // 首页/分类/详情按 key 取源全落空。现在无配置但有本地源时，本地源独立成站表。
+        if (!isOriginPrivateLoad() && TextUtils.isEmpty(config.getUrl())) {
+            if (initLocalOnly(config)) return;
+            throw new Exception("VOD config url is empty");
+        }
         // 猫源填的是 bundle 地址（.js.md5），要先在本机把 Node 服务跑起来，再读它的 /config
         String url;
         String json;
@@ -607,6 +615,24 @@ public class VodConfig extends BaseConfig {
         setHome(config, home, false);
     }
 
+    /**
+     * 无配置源时只用本地源建站表：本地源自带 jar 的（xbpq/xyq/wv.js/FileSpider 的
+     * assets jar）、.py（走 Python 模块）、.js（走 JS 引擎）都能独立加载；
+     * 空 jar 的 csp 源（.html 的 csp_Nostr、配置文件里没写 spider 的 csp 站点）
+     * 本来靠配置 spider.jar 兜底，无配置时由 SiteApi 浮明确提示指路添加配置源。
+     * 没有本地源返回 false，调用方按无配置处理（空态 + 添加接口入口）。
+     */
+    private boolean initLocalOnly(Config config) {
+        List<Site> local = LocalSource.getSites();
+        if (local.isEmpty()) return false;
+        setSites(new ArrayList<>(local));
+        setParses(new ArrayList<>());
+        Site home = getSites().stream().filter(item -> item.getKey().equals(config.getHome())).findFirst().orElse(getSites().get(0));
+        setHome(config, home, false);
+        SpiderDebug.log("local-source", "no config, local-only sites=%d home=%s", getSites().size(), home.getKey());
+        return true;
+    }
+
     private void initParse(Config config, JsonObject object) {
         setParses(Json.safeListElement(object, "parses").stream().map(Parse::objectFrom).distinct().collect(Collectors.toCollection(ArrayList::new)));
         setParse(config, getParses().isEmpty() ? new Parse() : getParses().stream().filter(item -> item.getName().equals(config.getParse())).findFirst().orElse(getParses().get(0)), false);
@@ -720,7 +746,16 @@ public class VodConfig extends BaseConfig {
         if (exact != null) return exact;
         // Following and history identities intentionally normalize source keys to lowercase. Preserve
         // compatibility with saved routes when a current configuration changes only key case.
-        return getSites().stream().filter(item -> item.getKey().equalsIgnoreCase(key)).findFirst().orElse(new Site());
+        Site insensitive = getSites().stream().filter(item -> item.getKey().equalsIgnoreCase(key)).findFirst().orElse(null);
+        if (insensitive != null) return insensitive;
+        // 本地源兜底：无配置/配置未加载完时本地源还没并进站表，分类/详情/搜索按 key
+        // 取源会拿到空 Site 全空（2026-12-22 真机重置后直接加载本地源会空）。
+        // 本地源列表本身不依赖配置，直接按 key 回查。
+        if (!isOriginPrivateLoad() && !TextUtils.isEmpty(key)) {
+            Site local = LocalSource.getSites().stream().filter(item -> item.getKey().equals(key) || item.getKey().equalsIgnoreCase(key)).findFirst().orElse(null);
+            if (local != null) return local;
+        }
+        return new Site();
     }
 
     private void setParse(Config config, Parse parse, boolean save) {

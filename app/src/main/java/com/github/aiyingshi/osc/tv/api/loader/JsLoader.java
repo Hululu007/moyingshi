@@ -5,8 +5,10 @@ import com.github.aiyingshi.osc.tv.quickjs.crawler.Loader;
 import com.github.aiyingshi.osc.tv.quickjs.utils.Module;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
+import com.github.catvod.crawler.SpiderNull;
 
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class JsLoader {
 
@@ -14,6 +16,7 @@ public class JsLoader {
     private final Loader loader;
     private final Module module;
     private final JarLoader jars;
+    private final Map<String, Throwable> initErrors = new ConcurrentHashMap<>();
     private volatile String recent;
 
     public JsLoader() {
@@ -29,6 +32,7 @@ public class JsLoader {
 
     Runnable retire() {
         Runnable cleanup = spiders.retire();
+        initErrors.clear();
         recent = null;
         return () -> { try { cleanup.run(); } finally { module.clear(); } };
     }
@@ -72,15 +76,26 @@ public class JsLoader {
      */
     public Spider getSpider(String namespace, String key, String api, String ext, String jar) {
         String slot = BaseLoader.slot(namespace, key);
-        return spiders.get(slot,
-                () -> loader.spider(api, jars != null ? jars.dex(jar) : BaseLoader.get().dex(jar), module), spider -> {
-                    spider.siteKey = key;
-                    spider.init(App.get(), ext);
+        Spider spider = spiders.get(slot,
+                () -> loader.spider(api, jars != null ? jars.dex(jar) : BaseLoader.get().dex(jar), module), created -> {
+                    created.siteKey = key;
+                    created.init(App.get(), ext);
                 }, e -> {
+                    initErrors.put(slot, e);
                     SpiderDebug.log("JsLoader", "JS spider init failed: key=%s api=%s", key, api);
                     SpiderDebug.log("JsLoader", e);
                     e.printStackTrace();
                 });
+        if (spider instanceof SpiderNull) {
+            Throwable error = initErrors.get(slot);
+            // 与 PyLoader 同口径：init 失败降级 SpiderNull 只会静默空白，
+            // 改返回 FailingSpider 浮明确提示；失败不缓存，下次访问仍重试。
+            // 本地源 .js 没配 spider.jar、无配置时 dex 为空就是这类。
+            if (error != null) return new PyLoader.FailingSpider(key, "JS 源加载失败：" + PyLoader.brief(error));
+            return spider;
+        }
+        initErrors.remove(slot);
+        return spider;
     }
 
     public Object[] proxy(Map<String, String> params) throws Exception {
