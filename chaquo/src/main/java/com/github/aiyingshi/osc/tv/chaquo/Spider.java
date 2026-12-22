@@ -70,11 +70,8 @@ public class Spider extends com.github.catvod.crawler.Spider {
                     // alone would leave a skipped dependency invisible in Logcat.  Keep the
                     // unconditional channel too, as PyLoader does for a failed init.
                     e.printStackTrace();
-                } finally {
-                    close(item);
                 }
             }
-            close(dependence);
         }
         obj.put("siteKey", siteKey);
         app.callAttr("init", obj, extend);
@@ -125,7 +122,7 @@ public class Spider extends com.github.catvod.crawler.Spider {
 
     @Override
     public String categoryContent(String tid, String pg, boolean filter, HashMap<String, String> extend) {
-        return toStr(app.callAttr("categoryContent", obj, tid, pg, filter, gson.toJson(extend)));
+        return callLogged("categoryContent", () -> toStr(app.callAttr("categoryContent", obj, tid, pg, filter, gson.toJson(extend))));
     }
 
     @Override
@@ -171,20 +168,15 @@ public class Spider extends com.github.catvod.crawler.Spider {
     @Override
     public Object[] proxy(Map<String, String> params) throws Exception {
         PyObject container = app.callAttr("localProxy", obj, gson.toJson(params));
-        try {
-            List<PyObject> list = container.asList();
-            boolean base64 = list.size() > 4 && list.get(4).toInt() == 1;
-            boolean header = list.size() > 3 && list.get(3) != null;
-            Object[] result = new Object[4];
-            result[0] = list.get(0).toInt();
-            result[1] = list.get(1).toString();
-            result[2] = getStream(list.get(2), base64);
-            result[3] = header ? getHeader(list.get(3)) : null;
-            for (PyObject item : list) close(item);
-            return result;
-        } finally {
-            close(container);
-        }
+        List<PyObject> list = container.asList();
+        boolean base64 = list.size() > 4 && list.get(4).toInt() == 1;
+        boolean header = list.size() > 3 && list.get(3) != null;
+        Object[] result = new Object[4];
+        result[0] = list.get(0).toInt();
+        result[1] = list.get(1).toString();
+        result[2] = getStream(list.get(2), base64);
+        result[3] = header ? getHeader(list.get(3)) : null;
+        return result;
     }
 
     @Override
@@ -304,28 +296,22 @@ public class Spider extends com.github.catvod.crawler.Spider {
         app.callAttr("download", path, url);
     }
 
+    // 绝不 close() 任何 PyObject（2026-12-22 真机「ValueError: PyObject is closed」）：
+    // Chaquopy 官方文档明示，同一 Python 对象在 Java 侧的全部引用是同一个 PyObject，
+    // close 一处会让其余引用全部失效。返回值里有 bool 单例（manualVideoCheck/
+    // isVideoFormat 的 True/False）、小整数、脚本缓存复用的字符串/列表，关掉任何一个，
+    // 下次拿到同一对象就抛 PyObject is closed。close 本就非必需：PyObject 被 GC 时
+    // 自动释放（官方文档），这里统一不关，靠 GC 回收。
     private static String toStr(PyObject o) {
-        if (o == null) return null;
-        try {
-            return o.toString();
-        } finally {
-            close(o);
-        }
+        return o == null ? null : o.toString();
     }
 
     private static boolean toBool(PyObject o) {
-        try {
-            return o != null && o.toBoolean();
-        } finally {
-            close(o);
-        }
+        return o != null && o.toBoolean();
     }
 
-    private static void close(PyObject o) {
-        if (o == null) return;
-        try {
-            o.close();
-        } catch (Throwable ignored) {
-        }
+    /** 已 destroy 的实例不许再被缓存复用（PyLoader 取用前检查并淘汰重建）。 */
+    public boolean isDestroyed() {
+        return destroyed.get();
     }
 }

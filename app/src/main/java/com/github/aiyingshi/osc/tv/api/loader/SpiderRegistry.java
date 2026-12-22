@@ -73,6 +73,13 @@ final class SpiderRegistry {
 
     synchronized Spider getIfPresent(String key) { return closed ? null : spiders.get(key); }
 
+    /** 淘汰已失效的缓存实例（如已 destroy 的 Python spider），下次 get 重建活对象。 */
+    synchronized boolean evict(String key, Spider expected) {
+        if (spiders.get(key) != expected) return false;
+        spiders.remove(key);
+        return true;
+    }
+
     synchronized boolean ifActive(String key, Spider expected, Runnable update) {
         if (closed || spiders.get(key) != expected) return false;
         update.run();

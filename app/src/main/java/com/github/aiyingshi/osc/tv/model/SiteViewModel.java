@@ -596,6 +596,10 @@ public class SiteViewModel extends ViewModel {
                     if (taskId.get() != currentId) return;
                     if (error instanceof CancellationException) return;
                     String message = userMessage(error);
+                    // 分类/详情（guardDelivery）此前只把错误塞进 Result，分类页 UI
+                    // 不读 msg、只剩空状态（2026-12-22 真机分类空无提示）：与首页
+                    // handleHomeError 同口径，明确文案直接弹给用户。
+                    if (guardDelivery && message != null) errorNotifier.accept(message);
                     Result failure = message != null ? Result.error(message) : Result.empty();
                     if (type == TaskType.PLAYER) App.post(() -> {
                         if (taskId.get() != currentId) return;

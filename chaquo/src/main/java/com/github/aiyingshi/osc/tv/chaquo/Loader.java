@@ -64,10 +64,12 @@ public class Loader {
         String name = scriptName(api);
         String source = source(api, name);
         if (!trackVersion) {
-            try (PyObject opened = app.callAttr("spider", Path.py().getAbsolutePath(), source, name)) {
-                List<PyObject> entry = opened.asList();
-                return new Spider(app, entry.get(0), api, entry.get(1));
-            }
+            // 不 close 返回的 tuple：Chaquopy 同一 Python 对象的 Java 引用是同一个
+            // PyObject，close 会连带失效其余引用（2026-12-22 真机 PyObject is closed）；
+            // PyObject 由 GC 自动释放，无需手动关。
+            PyObject opened = app.callAttr("spider", Path.py().getAbsolutePath(), source, name);
+            List<PyObject> entry = opened.asList();
+            return new Spider(app, entry.get(0), api, entry.get(1));
         }
         var loaded = app.callAttr("spider_with_version", Path.py().getAbsolutePath(), source, name).asList();
         PyObject obj = loaded.get(0);

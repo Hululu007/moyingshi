@@ -116,3 +116,23 @@ python-spider 记录定位，再修对应层。
   找不到会 loud 失败（GradleException），不会静默发空包。
 - addAssetPath 后 AssetFinder/ctypes find_library 在真机上的行为：只能真机验。
 - armeabi-v7a 同理（文件清单同名，大小不同）。
+
+## 第 155 版：PyObject is closed 与分类空无提示（2026-12-22 早）
+
+154 版百合DB源首页真机出内容后，用户在实验室/本地源页触发
+「Python 源运行出错：ValueError: PyObject is closed」；清除软件数据后提示消失；
+随后百合DB源分类出、当前分类内容区只剩空状态无提示。
+
+根因（代码+Chaquopy 官方文档）：同一 Python 对象在 Java 侧的全部引用是同一个
+PyObject，close 一处其余全部失效。chaquo Spider 此前在 toStr/toBool/proxy/依赖
+循环里 close 返回值——bool 单例（manualVideoCheck/isVideoFormat）、小整数、
+脚本缓存复用的字符串/列表被关后，下次拿到同一对象即抛 PyObject is closed；
+Loader 非预载路径还 try-with-resources 关了 spider() 返回 tuple。清数据有效是
+因为进程与缓存状态一并重置、被关对象不再被复用，不是数据本身坏了。修复：
+Spider/Loader 统一不 close 任何 PyObject（GC 自动释放，官方文档明示非必需），
+接线测试钉住不许回来；PyLoader 取用前淘汰已 destroy 的缓存实例并重建。
+
+分类层：categoryContent 此前无诊断记录、空列表只剩 UI 空状态，execute() 错误
+只塞 Result 不弹提示（分类页 UI 不读 msg）。现 categoryContent 走 callLogged
+记录返回/异常，SiteApi 记分类解析计数、Python 源第一页空列表抛 ExtractException
+浮明确提示，SiteViewModel 对分类/详情错误与首页同口径弹文案。

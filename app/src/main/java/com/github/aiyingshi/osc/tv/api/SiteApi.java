@@ -288,9 +288,21 @@ public class SiteApi {
         SpiderDebug.log("category", "key=%s,tid=%s,page=%s,filter=%s,extend=%s", key, tid, page, filter, extend);
         Site site = VodConfig.get().getSite(key);
         if (isSpider(site)) {
-            String categoryContent = site.recent().spider().categoryContent(tid, page, filter, extend);
+            Spider spider = site.recent().spider();
+            String categoryContent = spider.categoryContent(tid, page, filter, extend);
             SpiderDebug.log("category", categoryContent);
-            return Result.fromJson(categoryContent);
+            Result result = Result.fromJson(categoryContent);
+            // 分类层与首页同口径（2026-12-22 真机：分类出、内容区只剩空状态无提示）：
+            // Python 源第一页返回空列表时浮明确提示并记计数，不再只空状态；
+            // 脚本抛错/超时由 SiteViewModel 的 userMessage 浮文案。
+            if (spider.getClass().getName().contains(".chaquo.")) {
+                SpiderDebug.log("python-spider", "category parsed key=%s tid=%s page=%s list=%d",
+                        key, tid, page, result.getList().size());
+                if ("1".equals(page) && result.getList().isEmpty()) {
+                    throw new ExtractException("Python 源分类返回空内容（tid=" + tid + "），详情见 设置 → 增强功能 → 调试日志 的 python-spider 记录");
+                }
+            }
+            return result;
         } else {
             ArrayMap<String, String> params = new ArrayMap<>();
             if (site.getType() == 1 && !extend.isEmpty()) params.put("f", App.gson().toJson(extend));

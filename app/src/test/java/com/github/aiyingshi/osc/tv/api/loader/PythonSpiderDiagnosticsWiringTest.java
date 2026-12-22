@@ -103,6 +103,27 @@ public class PythonSpiderDiagnosticsWiringTest {
         assertEquals("only the dependency loop should log and rethrow nothing", 1, countOf(source, STRUCTURED));
     }
 
+    @Test
+    public void pyObjectsAreNeverClosed() throws Exception {
+        // Chaquopy 同一 Python 对象的 Java 引用是同一个 PyObject，close 一处全部失效：
+        // 返回值里的 bool 单例/小整数/脚本缓存对象被关后，下次拿到同一对象就抛
+        // ValueError: PyObject is closed（2026-12-22 真机）。PyObject 由 GC 自动释放，
+        // Spider 与 Loader 都不许再 close 任何 PyObject。
+        // DanmakuSubscription/Emitter 的 close 是 Java 侧订阅关闭，不在此列；
+        // 钉住的是 PyObject 关闭助手与各返回值关闭点不许回来。
+        String spider = source();
+        assertEquals("chaquo Spider must not close PyObjects", -1, spider.indexOf("void close(PyObject"));
+        assertEquals(-1, spider.indexOf("close(o)"));
+        assertEquals(-1, spider.indexOf("close(item)"));
+        assertEquals(-1, spider.indexOf("close(dependence)"));
+        assertEquals(-1, spider.indexOf("close(container)"));
+        String loader = code(projectRoot().resolve(
+                "chaquo/src/main/java/com/github/aiyingshi/osc/tv/chaquo/Loader.java"));
+        assertEquals("chaquo Loader must not close PyObjects", -1, loader.indexOf(".close()"));
+        assertEquals("chaquo Loader must not try-with-resources a PyObject",
+                -1, loader.indexOf("try (PyObject"));
+    }
+
     private static int countOf(String source, String needle) {
         int count = 0;
         for (int at = source.indexOf(needle); at >= 0; at = source.indexOf(needle, at + 1)) count++;
