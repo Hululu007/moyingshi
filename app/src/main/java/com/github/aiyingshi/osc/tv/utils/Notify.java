@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Notification;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -68,7 +69,12 @@ public class Notify {
     }
 
     public static void show(String text) {
-        if (!TextUtils.isEmpty(text)) get().makeText(text);
+        if (TextUtils.isEmpty(text)) return;
+        // Toast 必须在主线程弹：分类/详情等错误回调跑在后台执行器线程，
+        // 直接弹会失败被吞、只剩空状态（2026-12-22 真机分类空无提示）。
+        // 在入口统一切回主线程，全部调用方受益，不再逐处 App.post。
+        if (Looper.myLooper() == Looper.getMainLooper()) get().makeText(text);
+        else App.post(() -> get().makeText(text));
     }
 
     public static void progress(Context context) {

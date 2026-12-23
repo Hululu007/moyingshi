@@ -136,3 +136,10 @@ Spider/Loader 统一不 close 任何 PyObject（GC 自动释放，官方文档�
 只塞 Result 不弹提示（分类页 UI 不读 msg）。现 categoryContent 走 callLogged
 记录返回/异常，SiteApi 记分类解析计数、Python 源第一页空列表抛 ExtractException
 浮明确提示，SiteViewModel 对分类/详情错误与首页同口径弹文案。
+
+补记（2026-12-23 第 158 版）：155 版分类/详情错误文案真机没弹出来。代码对照：
+execute() 回调跑在后台执行器线程，errorNotifier 直接 Notify.show 弹 Toast，
+而 Toast 必须在主线程；首页与搜索路径都切了主线程，唯独这条没切，提示疑弹
+失败被吞（未真机证实）。修复在 Notify.show(String) 入口统一判断：非主线程
+App.post 切回，全仓 847 处 Notify.show 调用一并受益，不再逐处切。接线测试
+NotifyMainThreadWiringTest 钉住。
