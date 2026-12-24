@@ -28,6 +28,7 @@ import com.github.aiyingshi.osc.tv.server.process.ApkUrlPush;
 import com.github.aiyingshi.osc.tv.setting.Setting;
 import com.github.aiyingshi.osc.tv.theme.ThemeController;
 import com.github.aiyingshi.osc.tv.ui.custom.CustomWallView;
+import com.github.aiyingshi.osc.tv.ui.custom.RecyclerSafe;
 import com.github.aiyingshi.osc.tv.ui.helper.TouchOptimizationHelper;
 import com.github.aiyingshi.osc.tv.utils.Util;
 
@@ -158,15 +159,9 @@ public abstract class BaseActivity extends AppCompatActivity {
     }
 
     private void postRecyclerUpdate(RecyclerView view, Runnable update) {
-        view.post(new Runnable() {
-            @Override
-            public void run() {
-                if (view.isComputingLayout()) {
-                    view.postOnAnimation(this);
-                    return;
-                }
-                update.run();
-            }
+        if (isFinishing() || isDestroyed()) return;
+        RecyclerSafe.run(view, () -> {
+            if (!isFinishing() && !isDestroyed()) update.run();
         });
     }
 

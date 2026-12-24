@@ -27,6 +27,7 @@ import com.github.aiyingshi.osc.tv.model.SiteViewModel;
 import com.github.aiyingshi.osc.tv.ui.adapter.CategoryPagerAdapter;
 import com.github.aiyingshi.osc.tv.ui.adapter.TypeAdapter;
 import com.github.aiyingshi.osc.tv.ui.base.BaseActivity;
+import com.github.aiyingshi.osc.tv.ui.custom.RecyclerSafe;
 import com.github.aiyingshi.osc.tv.ui.fragment.FolderFragment;
 import com.github.aiyingshi.osc.tv.utils.KeyUtil;
 import com.github.aiyingshi.osc.tv.utils.Notify;
@@ -254,7 +255,10 @@ public class VodActivity extends BaseActivity implements TypeAdapter.OnClickList
         if (!hasCategory(item, position)) return;
         item.setFilter(!item.getFilter());
         getFragment().toggleFilter(item.getFilter());
-        mAdapter.notifyItemRangeChanged(position, 1);
+        RecyclerSafe.run(mBinding.recycler, () -> {
+            int idx = mAdapter.indexOf(item);
+            if (hasCategory(item, idx)) mAdapter.notifyItemRangeChanged(idx, 1);
+        });
     }
 
     @Override

@@ -1,6 +1,5 @@
 package com.github.aiyingshi.osc.tv.api.loader;
 
-import com.github.aiyingshi.osc.tv.App;
 import com.github.aiyingshi.osc.tv.quickjs.crawler.Loader;
 import com.github.aiyingshi.osc.tv.quickjs.utils.Module;
 import com.github.catvod.crawler.Spider;
@@ -12,29 +11,41 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class JsLoader {
 
-    private final SpiderRegistry spiders;
+    private final BaseLoader.ScriptSpiders spiders = new BaseLoader.ScriptSpiders("js", com.github.aiyingshi.osc.tv.quickjs.crawler.Spider.class);
     private final Loader loader;
     private final Module module;
     private final JarLoader jars;
+    /** 最近一次 init 失败（按槽位键）：降级 SpiderNull 会静默空白，改返回 FailingSpider 浮提示。 */
     private final Map<String, Throwable> initErrors = new ConcurrentHashMap<>();
-    private volatile String recent;
 
     public JsLoader() {
-        this(null, null);
+        this(new Loader());
+    }
+
+    JsLoader(Loader loader) {
+        this(loader, null);
     }
 
     JsLoader(JarLoader jars, JsLoader previous) {
+        this(previous == null ? new Loader() : previous.loader, jars);
+    }
+
+    private JsLoader(Loader loader, JarLoader jars) {
         this.jars = jars;
-        spiders = new SpiderRegistry();
-        loader = previous == null ? new Loader() : previous.loader;
-        module = new Module();
+        this.loader = loader;
+        module = loader == null ? null : new Module();
     }
 
     Runnable retire() {
         Runnable cleanup = spiders.retire();
         initErrors.clear();
-        recent = null;
-        return () -> { try { cleanup.run(); } finally { module.clear(); } };
+        return () -> { try { cleanup.run(); } finally { clearModules(); } };
+    }
+
+    Runnable clearNowAndReturnCleanup() { return retire(); }
+
+    protected void clearModules() {
+        if (module != null) module.clear();
     }
 
     public void clear() { retire().run(); }
@@ -50,9 +61,7 @@ public class JsLoader {
      * 要么命中激活配置里同名站源的实例。空命名空间等于改动前的裸 key。
      */
     public void setRecent(String namespace, String key) {
-        synchronized (spiders) {
-            if (!spiders.isClosed()) this.recent = BaseLoader.slot(namespace, key);
-        }
+        spiders.setRecent(BaseLoader.slot(namespace, key));
     }
 
     /** 缓存键可能带命名空间前缀；对外的"活动插件"仍按脚本自己的 key 报告。 */
@@ -76,16 +85,13 @@ public class JsLoader {
      */
     public Spider getSpider(String namespace, String key, String api, String ext, String jar) {
         String slot = BaseLoader.slot(namespace, key);
-        Spider spider = spiders.get(slot,
-                () -> loader.spider(api, jars != null ? jars.dex(jar) : BaseLoader.get().dex(jar), module), created -> {
-                    created.siteKey = key;
-                    created.init(App.get(), ext);
-                }, e -> {
-                    initErrors.put(slot, e);
-                    SpiderDebug.log("JsLoader", "JS spider init failed: key=%s api=%s", key, api);
-                    SpiderDebug.log("JsLoader", e);
-                    e.printStackTrace();
-                });
+        SpiderCache.Key identity = new SpiderCache.Key(slot, api, ext, jar);
+        Spider spider = spiders.get(identity, key, () -> createSpider(key, api, ext, jar), e -> {
+            initErrors.put(slot, e);
+            SpiderDebug.log("JsLoader", "JS spider init failed: key=%s api=%s", key, api);
+            SpiderDebug.log("JsLoader", e);
+            e.printStackTrace();
+        });
         if (spider instanceof SpiderNull) {
             Throwable error = initErrors.get(slot);
             // 与 PyLoader 同口径：init 失败降级 SpiderNull 只会静默空白，
@@ -98,10 +104,11 @@ public class JsLoader {
         return spider;
     }
 
+    protected Spider createSpider(String key, String api, String ext, String jar) throws Exception {
+        return loader.spider(api, jars != null ? jars.dex(jar) : BaseLoader.get().dex(jar), module);
+    }
+
     public Object[] proxy(Map<String, String> params) throws Exception {
-        String key = recent;
-        if (key == null) return null;
-        Spider spider = spiders.getIfPresent(key);
-        return spider != null ? spider.proxy(params) : null;
+        return spiders.proxy(params);
     }
 }

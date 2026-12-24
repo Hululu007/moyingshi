@@ -83,7 +83,7 @@ public class CrawlerLoaderOwnershipTest {
     @Test public void missingJarIsRetriedInsteadOfCachingFallback() {
         AtomicInteger attempts = new AtomicInteger();
         JarLoader jar = new JarLoader() {
-            @Override public void parseJar(String key, String source) { attempts.incrementAndGet(); }
+            @Override public void parseJarShared(int expectedClearEpoch, String key, String source) { attempts.incrementAndGet(); }
         };
         assertTrue(jar.getSpider("site", "csp_Fixture", "", "missing") instanceof SpiderNull);
         assertTrue(jar.getSpider("site", "csp_Fixture", "", "missing") instanceof SpiderNull);
