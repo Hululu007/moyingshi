@@ -3194,6 +3194,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             scheduleTmdbDetailFallback();
         } else {
             cancelTmdbDetailFallback();
+            // 排除站点或缺少凭据且没有可展示的内嵌资料时，不会触发匹配失败回调。
+            if (runtimeSourceOnly) enterNativeDetailFallback();
             restoreDefaultVideoLayout();
             restoreFlagAndEpisodeFromTmdb();
             setNativeDetailInfoVisible(true);
@@ -10336,10 +10338,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private boolean isTmdbPlaybackLightTheme() {
+        if (mTmdbFallbackToNative) return false;
         return mTmdbHeaderView == null ? isFusionLightTheme() : mTmdbHeaderView.isCurrentDetailLightTheme();
     }
 
     private int tmdbPlaybackControlColor(boolean light) {
+        if (mTmdbFallbackToNative) return Color.WHITE;
         if (mTmdbHeaderView != null) return mTmdbHeaderView.getFusionSectionTitleColor();
         return light ? 0xFF12202D : Color.WHITE;
     }
@@ -10421,10 +10425,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void showNativeDetailFallback(Vod item) {
         cancelTmdbDetailFallback();
-        mTmdbFallbackToNative = true;
-        mTmdbContentLoaded = true;
-        hideTmdbHeader();
-        applyNativeFallbackWallpaperSurface();
+        enterNativeDetailFallback();
         restoreFlagAndEpisodeFromTmdb();
         updateEpisodeGroupVisibility();
         restoreDefaultVideoLayout();
@@ -10438,6 +10439,14 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mBinding.progressLayout.showContent();
         loadNativePersonalRecommendations(item);
         hideProgress();
+    }
+
+    private void enterNativeDetailFallback() {
+        mTmdbFallbackToNative = true;
+        mTmdbContentLoaded = true;
+        hideTmdbHeader();
+        applyNativeFallbackWallpaperSurface();
+        applyTmdbPlaybackControlColors();
     }
 
     private void applyNativeFallbackWallpaperSurface() {
