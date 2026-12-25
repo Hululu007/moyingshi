@@ -45,6 +45,19 @@ on:
         required: false
         default: true
         type: boolean
+      sync_upstream:
+        description: "Sync upstream beta server-side before building"
+        required: false
+        default: false
+        type: boolean
+      sync_dry_run:
+        description: "With sync_upstream: merge and report only, do not push main or build"
+        required: false
+        default: false
+        type: boolean
+  schedule:
+    - cron: "48 1 * * *" # 09:48 Asia/Shanghai
+    - cron: "48 9 * * *" # 17:48 Asia/Shanghai
   push:
     branches:
       - main
@@ -55,6 +68,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: android-release-update-channel
@@ -69,8 +83,33 @@ env:
   UPDATE_CHANNEL_TAG: update-channel
 
 jobs:
+  sync:
+    name: Sync upstream beta
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+      sha: ${{ steps.sync.outputs.sha }}
+      upstream_sha: ${{ steps.sync.outputs.upstream_sha }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+      - name: Sync upstream (server side)
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SYNC_UPSTREAM: ${{ inputs.sync_upstream }}
+          SYNC_DRY_RUN: ${{ inputs.sync_dry_run }}
+        run: bash .github/scripts/upstream-sync.sh
+
   meta:
     name: Resolve release tag
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -87,6 +126,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ needs.sync.outputs.sha }}
 
       - name: Resolve release tag
         id: meta
@@ -94,7 +134,7 @@ jobs:
           VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle | head -1)"
           VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle | head -1)"
           CHANNEL="${{ inputs.release_channel }}"
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.sync_upstream }}" = "true" ]; then
             CHANNEL="beta"
           elif [ "$CHANNEL" = "auto" ] || [ -z "$CHANNEL" ]; then
             if [ "${{ github.ref_name }}" = "dev" ] || [ "${{ github.ref_name }}" = "fongmi-sync" ]; then
@@ -103,7 +143,7 @@ jobs:
               CHANNEL="stable"
             fi
           fi
-          COMMIT_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
+          COMMIT_EPOCH="$(git show -s --format=%ct "${{ needs.sync.outputs.sha }}")"
           TAG_TIME="$(date -d "@$COMMIT_EPOCH" +%Y%m%d%H%M)"
           if [ "$CHANNEL" = "beta" ]; then
             APK_SUFFIX="-beta"
@@ -125,8 +165,8 @@ jobs:
             exit 1
           fi
           if EXISTING_TAG_SHA="$(git rev-parse "$TAG^{commit}" 2>/dev/null)"; then
-            if [ "$EXISTING_TAG_SHA" != "$GITHUB_SHA" ]; then
-              echo "::error title=Existing release tag targets another commit::$TAG points to $EXISTING_TAG_SHA, expected $GITHUB_SHA"
+            if [ "$EXISTING_TAG_SHA" != "${{ needs.sync.outputs.sha }}" ]; then
+              echo "::error title=Existing release tag targets another commit::$TAG points to $EXISTING_TAG_SHA, expected ${{ needs.sync.outputs.sha }}"
               exit 1
             fi
             echo "::notice title=Reusing release tag::$TAG already points to this commit"
@@ -143,6 +183,8 @@ jobs:
 
   test:
     name: Release-critical tests
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -151,6 +193,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ needs.sync.outputs.sha }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -204,7 +247,8 @@ jobs:
 
   build:
     name: Build ${{ matrix.variant }} APK
-    needs: meta
+    needs: [sync, meta]
+    if: needs.sync.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:
@@ -225,6 +269,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ needs.sync.outputs.sha }}
 
       # Mooyingshi: one variant build still pulls the full SDK + native toolchain,
       # so clear unused preinstalled toolchains before Gradle starts.
@@ -370,7 +415,8 @@ jobs:
 
   publish:
     name: Publish release
-    needs: [meta, test, build]
+    needs: [sync, meta, test, build]
+    if: needs.sync.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -379,6 +425,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ needs.sync.outputs.sha }}
 
       - name: Set up Python 3.10
         uses: actions/setup-python@v5
@@ -535,7 +582,7 @@ jobs:
             gh release upload "${{ needs.meta.outputs.tag }}" dist/*.apk dist/*.json dist/*.zip --clobber
           else
             gh release create "${{ needs.meta.outputs.tag }}" \
-              --target "$GITHUB_SHA" \
+              --target "${{ needs.sync.outputs.sha }}" \
               --title "${{ needs.meta.outputs.title }}" \
               --notes "$NOTES" \
               $PRERELEASE_FLAG \
@@ -577,7 +624,7 @@ jobs:
 
           if ! gh release view "$UPDATE_CHANNEL_TAG" >/dev/null 2>&1; then
             gh release create "$UPDATE_CHANNEL_TAG" \
-              --target "$GITHUB_SHA" \
+              --target "${{ needs.sync.outputs.sha }}" \
               --title "Update channel manifests" \
               --notes "Machine-managed stable and beta update manifests." \
               --prerelease
