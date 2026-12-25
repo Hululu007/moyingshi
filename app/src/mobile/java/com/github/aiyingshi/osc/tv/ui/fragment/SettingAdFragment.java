@@ -16,6 +16,8 @@ import com.github.aiyingshi.osc.tv.api.config.RuleConfig;
 import com.github.aiyingshi.osc.tv.api.config.UserAdRuleStore;
 import com.github.aiyingshi.osc.tv.databinding.FragmentSettingAdBinding;
 import com.github.aiyingshi.osc.tv.player.IntroSkipKinds;
+import com.github.aiyingshi.osc.tv.ui.dialog.IntroSkipColorDialog;
+import com.github.aiyingshi.osc.tv.ui.dialog.IntroSkipSourcesDialog;
 import com.github.aiyingshi.osc.tv.setting.Setting;
 import com.github.aiyingshi.osc.tv.ui.base.BaseFragment;
 import com.github.aiyingshi.osc.tv.ui.dialog.AdBlockStatsDialog;
@@ -56,6 +58,16 @@ public class SettingAdFragment extends BaseFragment {
         mBinding.adBlockStats.setOnClickListener(view -> AdBlockStatsDialog.create(requireActivity()).show());
         mBinding.autoSkipIntroOutro.setOnClickListener(this::setAutoSkipIntroOutro);
         mBinding.introSkipKinds.setOnClickListener(view -> IntroSkipKinds.show(requireActivity(), this::setText));
+        mBinding.introSkipSources.setOnClickListener(view -> IntroSkipSourcesDialog.show(requireActivity(), this::setText));
+        mBinding.introSkipHighlights.setOnClickListener(view -> {
+            Setting.putIntroSkipHighlights(!Setting.isIntroSkipHighlights());
+            setText();
+        });
+        mBinding.introSkipColors.setOnClickListener(view -> IntroSkipColorDialog.show(requireActivity()));
+        mBinding.introSkipUndo.setOnClickListener(view -> {
+            Setting.putIntroSkipUndo(!Setting.isIntroSkipUndo());
+            setText();
+        });
     }
 
     private void setText() {
@@ -72,6 +84,9 @@ public class SettingAdFragment extends BaseFragment {
                 ImportedAdRuleCandidateStore.pending().size()));
         safeSet("autoSkipIntroOutro", mBinding.autoSkipIntroOutroText, () -> introSkipMode[Setting.getIntroSkipMode()]);
         safeSet("introSkipKinds", mBinding.introSkipKindsText, IntroSkipKinds::summary);
+        safeSet("introSkipSources", mBinding.introSkipSourcesText, IntroSkipSourcesDialog::summary);
+        safeSet("introSkipHighlights", mBinding.introSkipHighlightsText, () -> getSwitch(Setting.isIntroSkipHighlights()));
+        safeSet("introSkipUndo", mBinding.introSkipUndoText, () -> getSwitch(Setting.isIntroSkipUndo()));
     }
 
     private boolean canSetText() {

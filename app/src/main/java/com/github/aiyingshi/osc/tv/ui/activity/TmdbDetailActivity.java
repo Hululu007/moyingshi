@@ -168,6 +168,7 @@ import com.github.aiyingshi.osc.tv.ui.adapter.TmdbRailAdapter;
 import com.github.aiyingshi.osc.tv.ui.adapter.TmdbVideoAdapter;
 import com.github.aiyingshi.osc.tv.ui.controller.VodPlayerControlController;
 import com.github.aiyingshi.osc.tv.ui.custom.CustomSeekView;
+import com.github.aiyingshi.osc.tv.ui.custom.IntroSkipUndo;
 import com.github.aiyingshi.osc.tv.ui.helper.TmdbDetailPrefetch;
 import com.github.aiyingshi.osc.tv.ui.helper.TmdbVideoPlayback;
 import com.github.aiyingshi.osc.tv.ui.custom.EpisodeTitlePopup;
@@ -349,6 +350,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     /** identity 已知时与站点详情并行取回 TMDB 详情；单槽、按 tmdbId+mediaType 匹配。 */
     private final TmdbDetailPrefetch detailPrefetch = new TmdbDetailPrefetch(Task.largeExecutor());
     private final IntroSkipPlayback introSkipPlayback = new IntroSkipPlayback();
+    private final IntroSkipUndo introSkipUndo = new IntroSkipUndo(this);
     private androidx.appcompat.app.AlertDialog introSkipConfirmDialog;
     private boolean introSkipListenersReady;
     private final SubtitlePlaybackSession subtitlePlaybackSession = new SubtitlePlaybackSession(this);
@@ -10219,6 +10221,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void updateInlineOpeningEndingText() {
         if (binding == null) return;
+        CustomSeekView seek = getSeekView();
+        if (seek != null) seek.setIntroSkipTimeline(introSkipPlayback.getPlan(),
+                history == null ? 0 : history.getOpening(), history == null ? 0 : history.getEnding());
         binding.playerOpening.setText(inlineOpeningLabel());
         binding.playerEnding.setText(inlineEndingLabel());
         if (!Util.isMobile() || detailActionRoot == null) return;
@@ -11613,6 +11618,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (introSkipUndo.dispatchKeyEvent(event)) return true;
         // 按住期间可能弹出控制层或切换焦点，松键仍归发起这次手势的播放器。
         if (inlineKeySpeedDownTime >= 0 && KeyUtil.isActionUp(event) && KeyUtil.isUpKey(event)) {
             if (event.getDownTime() == inlineKeySpeedDownTime) onSpeedEnd();
@@ -12334,6 +12340,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         refreshSelectionAfterExternalPlayback();
         refreshDownloadButton();
         if (vod != null && binding.loading.getVisibility() != View.VISIBLE) revealDefaultPlaybackLoadingPage();
+        if (isInlinePlayerMode() && inlineStarted && introSkipPlayback.refreshSourceRules()) {
+            requestIntroSkipPlan();
+        }
         scheduleBackdropSlide(BACKDROP_SLIDE_DELAY_MS);
     }
 
@@ -12376,6 +12385,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     @Override
     protected void onPause() {
+        introSkipUndo.dismiss();
         onSpeedEnd();
         cancelBackdropSlideRequest();
         super.onPause();
@@ -12618,7 +12628,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void requestIntroSkipPlan() {
-        if (!Setting.isIntroSkipEnabled() || player() == null) {
+        if (!Setting.shouldLoadIntroSkipPlan() || player() == null) {
             introSkipPlayback.reset();
             updateInlineOpeningEndingText();
             return;
@@ -12693,6 +12703,18 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             return true;
         });
         introSkipPlayback.setSkipNoticeListener(IntroSkipKinds::notifySkipped);
+        introSkipPlayback.setUndoListener((segment, undo) -> {
+            if (!hasWindowFocus() || !isOwner()) return false;
+            PlayerManager owner = player();
+            return introSkipUndo.show(IntroSkipKinds.name(segment), () -> {
+                if (!isFinishing() && !isDestroyed() && isOwner() && player() == owner && isInlinePlayerMode() && inlineStarted) undo.run();
+            });
+        });
+        introSkipPlayback.setResetListener(() -> {
+            introSkipUndo.dismiss();
+            if (binding != null && !isDestroyed() && getSeekView() != null)
+                getSeekView().setIntroSkipTimeline(introSkipPlayback.getPlan(), 0, 0);
+        });
         introSkipPlayback.setSkipConfirmDismisser(this::dismissIntroSkipConfirm);
     }
 
