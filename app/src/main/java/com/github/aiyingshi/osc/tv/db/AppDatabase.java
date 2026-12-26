@@ -33,6 +33,7 @@ import com.github.aiyingshi.osc.tv.db.dao.SiteDao;
 import com.github.aiyingshi.osc.tv.db.dao.TrackDao;
 import com.github.aiyingshi.osc.tv.db.dao.TmdbSeasonProgressDao;
 import com.github.aiyingshi.osc.tv.db.dao.WantDao;
+import com.github.aiyingshi.osc.tv.setting.Setting;
 import com.github.aiyingshi.osc.tv.utils.AppBackup;
 import com.github.aiyingshi.osc.tv.utils.Notify;
 import com.github.aiyingshi.osc.tv.utils.Task;
@@ -107,6 +108,13 @@ public abstract class AppDatabase extends RoomDatabase {
     }
 
     private static void backup(com.github.aiyingshi.osc.tv.impl.Callback callback, AppBackup.Progress progress, boolean automatic) {
+        com.github.aiyingshi.osc.tv.impl.Callback targetCallback = callback != null ? callback : new com.github.aiyingshi.osc.tv.impl.Callback();
+        if (!Setting.hasFileAccess()) {
+            SpiderDebug.log("backup", "local create skipped reason=no-file-access");
+            if (automatic) finishAutoBackup();
+            App.post(targetCallback::error);
+            return;
+        }
         Task.execute(() -> {
             try {
                 synchronized (BACKUP_LOCK) {
@@ -116,14 +124,14 @@ public abstract class AppDatabase extends RoomDatabase {
                         File target = new File(Path.tv(), AppBackup.fileName(result.hasWarning()));
                         publishBackup(temporary, target);
                         App.post(() -> {
-                            callback.success();
+                            targetCallback.success();
                             if (result.hasWarning()) Notify.show(result.warning);
                         });
                         cleanOld();
                     } catch (Exception e) {
                         SpiderDebug.log("backup", "local create failed error=%s", e.getMessage());
                         SpiderDebug.log("backup", e);
-                        App.post(callback::error);
+                        App.post(targetCallback::error);
                     } finally {
                         Path.clear(temporary);
                     }
@@ -143,9 +151,7 @@ public abstract class AppDatabase extends RoomDatabase {
     }
 
     static void publishBackup(File temporary, File target) throws IOException {
-        if (temporary.renameTo(target)) return;
-        if (target.exists() && !target.delete()) throw new IOException("Unable to replace backup: " + target.getAbsolutePath());
-        if (!temporary.renameTo(target)) throw new IOException("Unable to publish backup: " + target.getAbsolutePath());
+        AppBackup.publishFile(temporary, target);
     }
 
     public static void restore(File file, com.github.aiyingshi.osc.tv.impl.Callback callback) {

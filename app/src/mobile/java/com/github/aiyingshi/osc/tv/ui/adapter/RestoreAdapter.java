@@ -6,10 +6,13 @@ import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.github.aiyingshi.osc.tv.R;
 import com.github.aiyingshi.osc.tv.databinding.AdapterRestoreBinding;
 import com.github.aiyingshi.osc.tv.utils.AppBackup;
 import com.github.aiyingshi.osc.tv.utils.FileUtil;
 import com.github.aiyingshi.osc.tv.utils.Formatters;
+import com.github.aiyingshi.osc.tv.utils.Notify;
+import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.utils.Path;
 
 import java.io.File;
@@ -52,7 +55,10 @@ public class RestoreAdapter extends RecyclerView.Adapter<RestoreAdapter.ViewHold
     public int remove(File item) {
         int position = mItems.indexOf(item);
         if (position == -1) return -1;
-        Path.clear(item);
+        if (!AppBackup.delete(item)) {
+            SpiderDebug.log("backup", "local delete failed file=%s", item == null ? "" : item.getAbsolutePath());
+            Notify.show(R.string.backup_delete_fail);
+        }
         return reload();
     }
 

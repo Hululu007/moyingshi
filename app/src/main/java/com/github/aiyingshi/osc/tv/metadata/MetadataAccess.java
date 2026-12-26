@@ -3,6 +3,10 @@ package com.github.aiyingshi.osc.tv.metadata;
 import com.github.aiyingshi.osc.tv.api.config.VodConfig;
 import com.github.aiyingshi.osc.tv.bean.Config;
 import com.github.aiyingshi.osc.tv.bean.Vod;
+import com.github.aiyingshi.osc.tv.bean.TmdbConfig;
+import com.github.aiyingshi.osc.tv.service.MdblistService;
+import com.github.aiyingshi.osc.tv.service.OmdbService;
+import com.github.aiyingshi.osc.tv.service.WikidataService;
 import com.github.aiyingshi.osc.tv.metadata.DetailMetadata.MediaType;
 import com.github.aiyingshi.osc.tv.metadata.DetailMetadata.Query;
 import com.github.aiyingshi.osc.tv.metadata.DetailMetadata.Resource;
@@ -17,14 +21,36 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class MetadataAccess {
+    private static final MdblistService MDBLIST = new MdblistService();
     private static final Pattern YEAR = Pattern.compile("(?<![0-9])(18[0-9]{2}|19[0-9]{2}|20[0-9]{2}|21[0-9]{2}|2200)(?![0-9])");
     private static final MetadataRepository REPOSITORY = new MetadataRepository(
             List.of(new TmdbMetadataProvider(), new DoubanMetadataProvider(), new BangumiMetadataProvider()),
             new MetadataPreferences(),
             source -> MetadataPreferences.isEnabled() && MetadataPreferences.isSourceEnabled(source),
-            Clock.systemUTC(), MetadataPreferences::fieldRules, MetadataPreferences::policyRevision).withImdbRatings(MetadataImdbRating::resolve);
+            Clock.systemUTC(), MetadataPreferences::fieldRules, MetadataPreferences::policyRevision)
+            .withPlatformRatings(MetadataAccess::resolveRatings);
 
     private MetadataAccess() {}
+
+    private static DetailMetadata.RatingResult resolveRatings(DetailMetadata.Identity identity, String language,
+                                                              String trustedImdbId, java.util.Set<DetailMetadata.RatingSource> requested) {
+        TmdbConfig config = TmdbConfig.effectiveCurrent();
+        String mdblistKey = config.getMdblistApiKey(), omdbKey = config.getOmdbApiKey();
+        java.util.Set<DetailMetadata.RatingSource> enabled = new java.util.HashSet<>(requested);
+        enabled.retainAll(MetadataPreferences.enabledRatingSources());
+        long revision = MetadataPreferences.policyRevision();
+        java.util.function.LongSupplier current = () -> {
+            TmdbConfig latest = TmdbConfig.effectiveCurrent();
+            return java.util.Objects.equals(mdblistKey, latest.getMdblistApiKey())
+                    && java.util.Objects.equals(omdbKey, latest.getOmdbApiKey())
+                    ? MetadataPreferences.policyRevision() : Long.MIN_VALUE;
+        };
+        if (current.getAsLong() != revision) return DetailMetadata.RatingResult.EMPTY;
+        return MetadataExternalRatings.resolve(identity, language, trustedImdbId, enabled, mdblistKey, omdbKey,
+                MetadataPreferences.isWikidataEnabled(), current,
+                (id, lang) -> { var entity = WikidataService.resolve(id, lang); return entity == null ? "" : entity.imdbId(); },
+                MDBLIST::fetch, (id, key) -> OmdbService.ratings(OmdbService.fetch(id, key)));
+    }
 
     public static MetadataRepository repository() { return REPOSITORY; }
 
