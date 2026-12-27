@@ -42,8 +42,6 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.view.ContextThemeWrapper;
-import androidx.appcompat.widget.PopupMenu;
 import androidx.core.widget.NestedScrollView;
 import androidx.core.view.OneShotPreDrawListener;
 import androidx.core.view.ViewCompat;
@@ -116,6 +114,7 @@ import com.github.aiyingshi.osc.tv.event.ConfigEvent;
 import com.github.aiyingshi.osc.tv.setting.DetailRuntimeModePolicy;
 import com.github.aiyingshi.osc.tv.setting.TmdbSourceState;
 import com.github.aiyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
+import com.github.aiyingshi.osc.tv.ui.custom.DetailMoreMenu;
 import com.github.aiyingshi.osc.tv.ui.custom.MobileRatingStrip;
 import com.github.aiyingshi.osc.tv.ui.detail.DetailModeHost;
 import com.github.aiyingshi.osc.tv.ui.detail.EnhancedDetailController;
@@ -170,6 +169,7 @@ import com.github.aiyingshi.osc.tv.ui.adapter.TmdbVideoAdapter;
 import com.github.aiyingshi.osc.tv.ui.controller.VodPlayerControlController;
 import com.github.aiyingshi.osc.tv.ui.custom.CustomSeekView;
 import com.github.aiyingshi.osc.tv.ui.custom.IntroSkipUndo;
+import com.github.aiyingshi.osc.tv.metadata.RelatedVideoPolicy;
 import com.github.aiyingshi.osc.tv.ui.helper.TmdbDetailPrefetch;
 import com.github.aiyingshi.osc.tv.ui.helper.TmdbVideoPlayback;
 import com.github.aiyingshi.osc.tv.ui.custom.EpisodeTitlePopup;
@@ -993,6 +993,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         binding.themeMode.setOnClickListener(view -> cycleThemeMode());
         binding.themeModeDetail.setOnClickListener(view -> cycleThemeMode());
         binding.detailMore.setOnClickListener(this::showDetailMore);
+        binding.fusionMore.setOnClickListener(this::showDetailMore);
         if (Util.isMobile()) {
             binding.metadataCommentsSection.setPaddingRelative(0, binding.metadataCommentsSection.getPaddingTop(),
                     0, binding.metadataCommentsSection.getPaddingBottom());
@@ -2211,6 +2212,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         setDetailActionButton(binding.changeSourceDetail, colors);
         setDetailActionButton(binding.themeModeTop, colors);
         setDetailActionButton(binding.themeMode, colors);
+        setDetailActionButton(binding.fusionMore, colors);
         setDetailActionButton(binding.themeModeDetail, colors);
         setDetailActionButton(binding.detailMore, colors);
         setEpisodeTitleButton(binding.episodeTitle, colors);
@@ -2302,43 +2304,35 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         boolean playbackPage = isAutoPlayMode() || detailPlayerActive;
         // 手机版也使用底部一排的主题按钮（themeModeDetail），不再使用右上角浮动按钮（themeModeTop）
         binding.themeModeTop.setVisibility(View.GONE);
-        // 融合模式：主题按钮在 fusionActions 排；其他模式：在 detail 排
-        binding.themeMode.setVisibility(playbackPage ? View.GONE : (fusionMode ? (showMobileButton || showLargeScreenButton ? View.VISIBLE : View.GONE) : (showLargeScreenButton ? View.VISIBLE : View.GONE)));
-        binding.themeModeDetail.setVisibility(fusionMode || playbackPage ? View.GONE : (showMobileButton || showLargeScreenButton ? View.VISIBLE : View.GONE));
-        boolean compactActions = showMobileButton && isCompactWidth() && !fusionMode && !playbackPage;
-        binding.detailMore.setVisibility(compactActions ? View.VISIBLE : View.GONE);
-        binding.rematch.setVisibility(compactActions ? View.GONE : View.VISIBLE);
-        if (compactActions) binding.themeModeDetail.setVisibility(View.GONE);
+        boolean compactActions = showMobileButton && isCompactWidth() && !playbackPage;
+        boolean compactFusionActions = compactActions && fusionMode;
+        boolean compactDetailActions = compactActions && !fusionMode;
+        boolean showTheme = !playbackPage && !compactActions && (showMobileButton || showLargeScreenButton);
+        binding.themeMode.setVisibility(showTheme && (fusionMode || showLargeScreenButton) ? View.VISIBLE : View.GONE);
+        binding.themeModeDetail.setVisibility(showTheme && !fusionMode ? View.VISIBLE : View.GONE);
+        binding.rematchFusion.setVisibility(compactFusionActions ? View.GONE : View.VISIBLE);
+        binding.fusionMore.setVisibility(compactFusionActions ? View.VISIBLE : View.GONE);
+        binding.detailMore.setVisibility(compactDetailActions ? View.VISIBLE : View.GONE);
+        binding.rematch.setVisibility(compactDetailActions ? View.GONE : View.VISIBLE);
         if (mobile) {
-            binding.following.setText(binding.following.isSelected() ? R.string.following_added
-                    : compactActions ? R.string.following : R.string.following_add);
+            updateFollowingLabels(binding.following.isSelected());
             int minHeight = ResUtil.dp2px(compactActions ? 48 : 42);
-            for (TextView action : new TextView[]{binding.changeSourceDetail, binding.keep, binding.following, binding.detailMore}) {
+            TextView[] actions = fusionMode
+                    ? new TextView[]{binding.changeSource, binding.keepFusion, binding.followingFusion, binding.fusionMore}
+                    : new TextView[]{binding.changeSourceDetail, binding.keep, binding.following, binding.detailMore};
+            for (TextView action : actions) {
                 action.setMinHeight(minHeight);
             }
         }
     }
 
     private void showDetailMore(View anchor) {
-        ContextThemeWrapper context = new ContextThemeWrapper(this, lightTheme
-                ? com.google.android.material.R.style.ThemeOverlay_Material3_Light
-                : com.google.android.material.R.style.ThemeOverlay_Material3_Dark);
-        PopupMenu menu = new PopupMenu(context, anchor, Gravity.END);
-        menu.getMenu().add(0, 1, 0, R.string.metadata_match_action);
-        if (isTmdbNetworkAllowed() && matchedTmdbItem != null && matchedTmdbItem.isTv() && !seasonNumbers.isEmpty()) {
-            menu.getMenu().add(0, 2, 1, R.string.metadata_manual_season_action);
-        }
-        menu.getMenu().add(0, 3, 2, lightTheme ? R.string.metadata_switch_dark : R.string.metadata_switch_light);
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1 -> onRematchActionClicked();
-                case 2 -> showManualTmdbSeasonDialog();
-                case 3 -> cycleThemeMode();
-                default -> { return false; }
-            }
-            return true;
-        });
-        menu.show();
+        boolean canMatchSeason = isTmdbNetworkAllowed() && matchedTmdbItem != null
+                && matchedTmdbItem.isTv() && !seasonNumbers.isEmpty();
+        DetailMoreMenu.show(anchor, lightTheme,
+                DetailMoreMenu.match(true, this::onRematchActionClicked),
+                canMatchSeason ? DetailMoreMenu.season(this::showManualTmdbSeasonDialog) : null,
+                DetailMoreMenu.theme(lightTheme, this::cycleThemeMode));
     }
 
     private void applyTemplateCardChrome(ThemeColors colors) {
@@ -4180,6 +4174,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         bindMeta();
         bindOverview();
         bindExternalLinks();
+        bindTmdbSection();
     }
 
     private void applyOverlayRating(DetailMetadata overlay) {
@@ -7336,7 +7331,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         boolean hasPhotos = !displayedMetadataPhotos.isEmpty();
         boolean hasPosters = !detailTmdbPosters.isEmpty();
         boolean hasRelated = !relatedItems.isEmpty();
-        boolean hasRelatedVideos = !relatedVideoItems.isEmpty();
+        List<TmdbVideo> displayedVideos = RelatedVideoPolicy.forDisplay(relatedVideoItems,
+                metadataOverlayRevision == MetadataPreferences.policyRevision() ? metadataOverlay : null);
+        boolean hasRelatedVideos = !displayedVideos.isEmpty();
         boolean hasPersonalTmdb = !personalTmdbItems.isEmpty();
         boolean hasPersonalDouban = !personalDoubanItems.isEmpty();
         boolean hasPersonalAi = !personalAiItems.isEmpty();
@@ -7361,7 +7358,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         setTopMargin(binding.relatedVideoTitle, hasPhotos || hasPosters ? sectionGapDp : 0);
         binding.relatedVideoTitle.setVisibility(hasRelatedVideos ? View.VISIBLE : View.GONE);
         binding.relatedVideoList.setVisibility(hasRelatedVideos ? View.VISIBLE : View.GONE);
-        relatedVideoAdapter.setItems(relatedVideoItems);
+        relatedVideoAdapter.setItems(displayedVideos);
         relatedVideoAdapter.rebindAttached(binding.relatedVideoList);
 
         setTopMargin(binding.castTitle, hasPhotos || hasPosters || hasRelatedVideos ? sectionGapDp : 0);
@@ -13089,15 +13086,18 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         });
     }
 
+    private void updateFollowingLabels(boolean followed) {
+        int label = followed ? R.string.following_added : R.string.following_add;
+        binding.following.setText(!followed && binding.detailMore.getVisibility() == View.VISIBLE ? R.string.following : label);
+        binding.followingFusion.setText(!followed && binding.fusionMore.getVisibility() == View.VISIBLE ? R.string.following : label);
+        binding.followingTop.setText(label);
+    }
+
     private void applyFollowingButtonState(boolean eligible, boolean followed) {
-        String text = getString(followed ? R.string.following_added : R.string.following_add);
         binding.following.setVisibility(eligible ? View.VISIBLE : View.GONE);
         binding.followingTop.setVisibility(View.GONE);
         binding.followingFusion.setVisibility(eligible ? View.VISIBLE : View.GONE);
-        binding.following.setText(!followed && binding.detailMore.getVisibility() == View.VISIBLE
-                ? getString(R.string.following) : text);
-        binding.followingTop.setText(text);
-        binding.followingFusion.setText(text);
+        updateFollowingLabels(followed);
         binding.following.setSelected(followed);
         binding.followingTop.setSelected(followed);
         binding.followingFusion.setSelected(followed);

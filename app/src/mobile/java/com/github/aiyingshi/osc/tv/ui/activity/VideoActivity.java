@@ -159,6 +159,7 @@ import com.github.aiyingshi.osc.tv.ui.base.ViewType;
 import com.github.aiyingshi.osc.tv.ui.custom.CustomKeyDown;
 import com.github.aiyingshi.osc.tv.ui.custom.CustomMovement;
 import com.github.aiyingshi.osc.tv.ui.custom.CustomSeekView;
+import com.github.aiyingshi.osc.tv.ui.custom.DetailMoreMenu;
 import com.github.aiyingshi.osc.tv.ui.custom.IntroSkipUndo;
 import com.github.aiyingshi.osc.tv.ui.helper.IntroSkipIdentityResolver;
 import com.github.aiyingshi.osc.tv.ui.custom.PlayerOsdController;
@@ -1572,13 +1573,18 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void applySourceOnlyActionVisibility() {
         refreshMetadataContent();
         if (mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
-        View rematch = mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbRematch);
-        boolean available = metadataEligible() && mMetadataSession != null && mMetadataSession.isBound();
-        if (rematch != null) {
-            rematch.setVisibility(available || !runtimeSourceOnly ? View.VISIBLE : View.GONE);
-            rematch.setClickable(available || !runtimeSourceOnly);
-            rematch.setContentDescription(getString(R.string.metadata_match_action));
-        }
+        boolean available = isMetadataSessionBound();
+        mTmdbHeaderView.setActionVisibility(available || !runtimeSourceOnly, canSwitchPlaybackTheme());
+    }
+
+    private void showPlaybackMore(View anchor) {
+        boolean available = isMetadataSessionBound();
+        boolean canMatchSeason = !runtimeSourceOnly && mTmdbUIAdapter != null && mTmdbUIAdapter.isLoaded()
+                && mTmdbUIAdapter.hasSeasonOptions();
+        DetailMoreMenu.show(anchor, isTmdbPlaybackLightTheme(),
+                available || !runtimeSourceOnly ? DetailMoreMenu.match(available, this::showMetadataMatch) : null,
+                canMatchSeason ? DetailMoreMenu.season(this::showManualTmdbSeasonDialog) : null,
+                canSwitchPlaybackTheme() ? DetailMoreMenu.theme(isFusionLightTheme(), this::cycleFusionTheme) : null);
     }
 
     private boolean isTmdbSourceEnabled() {
@@ -3440,11 +3446,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (mTmdbHeaderView != null) {
             mTmdbHeaderView.setMetadataPersonRouter(person -> mMetadataSession != null && mMetadataSession.showPerson(person));
             mTmdbHeaderView.setMetadataContent(mMetadataContent);
+            mTmdbHeaderView.refreshRelatedVideos(mMetadataOverlay);
         }
         boolean nativeHeader = mTmdbHeaderView != null && mTmdbHeaderView.getHeaderRoot() != null
                 && mTmdbHeaderView.getHeaderRoot().getVisibility() == View.VISIBLE;
         boolean available = !mMetadataContent.photos().isEmpty() || !mMetadataContent.credits().isEmpty()
-                || mMetadataCommentsState.available();
+                || mMetadataCommentsState.available() || (mMetadataOverlay != null && !mMetadataOverlay.videos().isEmpty());
         if (!nativeHeader && available && mMetadataContentHeader == null) {
             ViewGroup flow = (ViewGroup) mBinding.scroll.getChildAt(0);
             mMetadataContentHeader = new com.github.aiyingshi.osc.tv.ui.custom.TmdbHeaderView(this, flow);
@@ -3456,6 +3463,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             mMetadataContentHeader.setMetadataPersonRouter(person -> mMetadataSession != null && mMetadataSession.showPerson(person));
             mMetadataContentHeader.refreshTheme();
             mMetadataContentHeader.setMetadataContent(mMetadataContent);
+            mMetadataContentHeader.refreshRelatedVideos(nativeHeader ? null : mMetadataOverlay);
             mMetadataContentHeader.getHeaderRoot().setVisibility(!nativeHeader && available ? View.VISIBLE : View.GONE);
         }
     }
@@ -3501,11 +3509,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void resetMetadata() {
+        mMetadataOverlay = null;
         clearMetadataContent();
         if (mMetadataSession != null) mMetadataSession.reset();
         refreshMetadataContent();
         restoreMetadataViews();
-        mMetadataOverlay = null;
         mRawDetailMetadata = DetailMetadata.EMPTY;
         if (mMetadataMatchButton != null) mMetadataMatchButton.setVisibility(View.GONE);
     }
@@ -7839,7 +7847,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void refreshTmdbRelatedVideos() {
         if (mTmdbHeaderView == null || mTmdbUIAdapter == null || !mTmdbUIAdapter.isLoaded()) return;
-        mTmdbHeaderView.refreshRelatedVideos();
+        mTmdbHeaderView.refreshRelatedVideos(mMetadataOverlay);
     }
 
     private void loadTmdbRelatedVideosForCurrentEpisode() {
@@ -7851,7 +7859,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         int episodeNumber = tmdbEpisode == null ? (episode == null ? -1 : episode.getNumber()) : tmdbEpisode.getNumber();
         if (episodeNumber <= 0) episodeNumber = -1;
         mTmdbUIAdapter.loadRelatedVideosAsync(seasonNumber, episodeNumber);
-        if (mTmdbHeaderView != null) mTmdbHeaderView.refreshRelatedVideos();
+        refreshTmdbRelatedVideos();
     }
 
     private void refreshTmdbPersonalRecommendations() {
@@ -10042,6 +10050,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mTmdbHeaderView.setMetadataRatingsOwned(this::isMetadataSessionBound);
         mTmdbHeaderView.setDetailThemeMode(getFusionDetailThemeMode());
         mTmdbHeaderView.inflate();
+        mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbMore).setOnClickListener(this::showPlaybackMore);
+        updateFusionThemeButtonVisibility();
         mTmdbHeaderView.setActionListener(new com.github.aiyingshi.osc.tv.ui.custom.TmdbHeaderView.ActionListener() {
             @Override
             public void onChangeSource() {
@@ -10256,7 +10266,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void applyFusionPlayerBelowSpacing() {
         if (!isRuntimeFusionMode() || mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
-        View actions = mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbActionsScroll);
+        View actions = mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbActionsContainer);
         if (actions == null || !(actions.getLayoutParams() instanceof ViewGroup.MarginLayoutParams params)) return;
         params.topMargin = 0;
         actions.setLayoutParams(params);
@@ -10364,10 +10374,13 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         updateFusionThemeButtonVisibility();
     }
 
+    private boolean canSwitchPlaybackTheme() {
+        return DetailThemeVisibility.showFusionThemeButton(isRuntimeFusionMode(), isFullscreen(), isInPictureInPictureMode());
+    }
+
     private void updateFusionThemeButtonVisibility() {
-        if (mFusionThemeButton == null) return;
-        boolean show = DetailThemeVisibility.showFusionThemeButton(isRuntimeFusionMode(), isFullscreen(), isInPictureInPictureMode());
-        mFusionThemeButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
+        mTmdbHeaderView.setActionVisibility(isMetadataSessionBound() || !runtimeSourceOnly, canSwitchPlaybackTheme());
     }
 
     private String fusionThemeLabel() {
