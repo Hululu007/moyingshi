@@ -3,6 +3,7 @@ package com.github.aiyingshi.osc.tv.api.loader;
 import android.content.Context;
 
 import com.github.aiyingshi.osc.tv.App;
+import com.github.aiyingshi.osc.tv.server.Server;
 import com.github.aiyingshi.osc.tv.utils.Download;
 import com.github.aiyingshi.osc.tv.utils.Task;
 import com.github.aiyingshi.osc.tv.utils.UrlUtil;
@@ -560,11 +561,15 @@ public class JarLoader {
             AtomicInteger fileGen,
             BooleanSupplier epochGuard) {
         if (cached == null) return null;
+        if (md5Required && !isValidMd5Hex(expectedMd5)) return null;
         File next = new File(cached.getAbsolutePath() + ".next");
+        // Relative JARs in file:// configs resolve through our HTTP file gateway.
+        // Its cached copy is only a read-only DEX target, never a substitute for the source.
+        if (jarUrl.startsWith(Server.get().getAddress("/file/"))) {
+            deleteQuietly(next);
+            return downloadVerifiedJar(jarUrl, md5Required ? expectedMd5 : "", cached, downloader, fileGen, epochGuard);
+        }
         if (md5Required) {
-            if (!isValidMd5Hex(expectedMd5)) {
-                return null;
-            }
             if (isValidJarFile(cached, expectedMd5)) {
                 if (next.exists() && !isValidJarFile(next, expectedMd5)) deleteQuietly(next);
                 return cached;
@@ -582,20 +587,7 @@ public class JarLoader {
                     deleteQuietly(next);
                 }
             }
-            File candidate = candidateFile(cached, ".candidate.");
-            try {
-                File downloaded = downloader.download(jarUrl, candidate);
-                if (!epochGuard.getAsBoolean()) return null;
-                if (isValidJarFile(downloaded, expectedMd5)) {
-                    fileGen.incrementAndGet();
-                    Download.moveAtomically(downloaded, cached);
-                    return cached;
-                }
-            } catch (Throwable ignored) {
-            } finally {
-                deleteQuietly(candidate);
-            }
-            return null;
+            return downloadVerifiedJar(jarUrl, expectedMd5, cached, downloader, fileGen, epochGuard);
         }
         if (next.exists()) {
             if (isValidJarFile(next, "")) {
@@ -633,11 +625,16 @@ public class JarLoader {
             }
             return cached;
         }
+        return downloadVerifiedJar(jarUrl, "", cached, downloader, fileGen, epochGuard);
+    }
+
+    private static File downloadVerifiedJar(String jarUrl, String expectedMd5, File cached, JarDownloader downloader,
+                                            AtomicInteger fileGen, BooleanSupplier epochGuard) {
         File candidate = candidateFile(cached, ".candidate.");
         try {
             File downloaded = downloader.download(jarUrl, candidate);
             if (!epochGuard.getAsBoolean()) return null;
-            if (isValidJarFile(downloaded, "")) {
+            if (isValidJarFile(downloaded, expectedMd5)) {
                 fileGen.incrementAndGet();
                 Download.moveAtomically(downloaded, cached);
                 return cached;
