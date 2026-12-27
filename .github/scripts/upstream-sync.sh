@@ -26,10 +26,21 @@ fi
 
 open_issue() { # $1=类别 $2=报告文件
   local title="自动同步需人工处理：上游 ${UPSTREAM_SHA:0:9}（$1）"
-  if [ -z "$(gh issue list --state open --search "上游 ${UPSTREAM_SHA:0:9}" \
+  if [ -n "$(gh issue list --state open --search "上游 ${UPSTREAM_SHA:0:9}" \
              --json number --jq '.[].number' 2>/dev/null)" ]; then
-    gh issue create --title "$title" --body-file "$2" || true
+    return 0
   fi
+  # gh issue create 走 GraphQL，2026-12-26 三趟定时跑均被拒
+  # （Resource not accessible by integration createIssue），尽管 workflow
+  # 已声明 issues: write 且 token 权限日志显示 Issues: write。
+  # 改走 REST 建 issue，失败再回退 GraphQL，两条都失败把错误打进日志。
+  if gh api "repos/${GITHUB_REPOSITORY}/issues" \
+       -f title="$title" -F body=@"$2" --jq '.html_url'; then
+    return 0
+  fi
+  echo "::warning title=Auto-sync issue::REST 建 issue 失败，回退 gh issue create"
+  gh issue create --title "$title" --body-file "$2" || \
+    echo "::warning title=Auto-sync issue::开 issue 失败，靠监控 run 结论兜底"
 }
 
 git config user.name "github-actions[bot]"
