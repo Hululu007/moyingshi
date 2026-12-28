@@ -3505,4 +3505,7 @@
     <string name="watch_tv_hint">開：點擊進房 · 長按開關</string>
     <string name="watch_enabled_hint">一起看已開啟：播放頁操作行會出現「一起看」入口</string>
     <string name="watch_disabled_hint">一起看已關閉</string>
+    <string name="jar_md5_mismatch_title">JAR 校驗不符</string>
+    <string name="jar_md5_mismatch_message">這個 JAR 檔案與設定宣告的 MD5 不一致。\n\n設定值：%1$s\n實際值：%2$s\n\n此檔案可在應用程式內執行程式碼。確認信任來源後才能載入。</string>
+    <string name="jar_md5_mismatch_load">仍要載入</string>
 </resources>
