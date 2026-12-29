@@ -1,6 +1,25 @@
 package com.github.aiyingshi.osc.tv.player;
 
+import com.github.aiyingshi.osc.tv.Constant;
+import com.github.aiyingshi.osc.tv.db.AppDatabase;
+
 public final class PlaybackStartupPolicy {
+
+    private static final long NETWORK_VOD_PREPARE_MS = 60_000L;
+
+    // VideoActivity uses a site/episode/config history key. LiveActivity uses the stream URL.
+    static boolean isVodRequest(String key) {
+        if (key == null) return false;
+        int first = key.indexOf(AppDatabase.SYMBOL);
+        return first > 0 && first < key.lastIndexOf(AppDatabase.SYMBOL);
+    }
+
+    // Apply per prepare, including an automatic decoder retry, not to shared I/O or subtitle timers.
+    static long prepareTimeoutMs(long requestedMs, boolean ordinaryVod, String scheme) {
+        if (requestedMs != Constant.TIMEOUT_PLAY || !ordinaryVod) return requestedMs;
+        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)
+                ? NETWORK_VOD_PREPARE_MS : requestedMs;
+    }
 
     private PlaybackStartupPolicy() {
     }

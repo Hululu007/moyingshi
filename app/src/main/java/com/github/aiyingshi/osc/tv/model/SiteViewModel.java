@@ -11,10 +11,12 @@ import com.github.aiyingshi.osc.tv.api.SiteApi;
 import com.github.aiyingshi.osc.tv.api.config.VodConfig;
 import com.github.aiyingshi.osc.tv.bean.Result;
 import com.github.aiyingshi.osc.tv.bean.Site;
+import com.github.aiyingshi.osc.tv.bean.Vod;
 import com.github.aiyingshi.osc.tv.event.RefreshEvent;
 import com.github.aiyingshi.osc.tv.exception.ExtractException;
 import com.github.aiyingshi.osc.tv.module.ModuleNotInstalledException;
 import com.github.aiyingshi.osc.tv.playback.PlaybackResult;
+import com.github.aiyingshi.osc.tv.playback.vod.VodDetailRecovery;
 import com.github.aiyingshi.osc.tv.playback.vod.VodPlayRequest;
 import com.github.aiyingshi.osc.tv.playback.vod.VodPlaybackController;
 import com.github.aiyingshi.osc.tv.playback.vod.VodEpisodeQueue;
@@ -50,6 +52,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 public class SiteViewModel extends ViewModel {
@@ -269,15 +272,116 @@ public class SiteViewModel extends ViewModel {
         execute(TaskType.ACTION, action, () -> SiteApi.action(key, act));
     }
 
+    // A failed detail is not a player failure. Keep the current intent intact until a
+    // candidate has passed its own detail check. Only a live foreground request may deliver.
+    private DetailLookup detailLookup;
+
+    public void cancelDetailRecovery() {
+        DetailLookup lookup = detailLookup;
+        detailLookup = null;
+        if (lookup != null) lookup.cancel();
+    }
+
+    public void recoverDetail(String key, String id, String name, String year,
+                              BiConsumer<Vod, Result> callback) {
+        cancelDetailRecovery();
+        List<Site> sites = new ArrayList<>();
+        for (Site site : VodConfig.get().getSites()) {
+            if (site.isChangeable() && site.isSearchable() && site.isQuickSearch()
+                    && !SiteApi.PUSH.equals(site.getKey())) sites.add(site);
+        }
+        SiteHealthStore.sortSites(sites);
+        detailLookup = new DetailLookup(new VodDetailRecovery(name, year, key, id), callback);
+        detailLookup.start(sites, name);
+    }
+
+    private final class DetailLookup {
+        final VodDetailRecovery candidates;
+        final BiConsumer<Vod, Result> callback;
+        final List<Future<?>> jobs = new ArrayList<>();
+        final Runnable timeout = () -> finish(null, null);
+        int searching;
+        boolean probing;
+
+        DetailLookup(VodDetailRecovery candidates, BiConsumer<Vod, Result> callback) {
+            this.candidates = candidates;
+            this.callback = callback;
+        }
+
+        void start(List<Site> sites, String title) {
+            int count = Math.min(8, sites.size());
+            searching = count;
+            App.post(timeout, 10000);
+            if (searching == 0) {
+                finish(null, null);
+                return;
+            }
+            for (int i = 0; i < count; i++) {
+                SearchTask search = SearchTask.create(sites.get(i), title, true);
+                run(Task.largeExecutor(), search, 5, result -> {
+                    searching--;
+                    if (result != null) for (Vod vod : result.getList()) candidates.offer(vod);
+                    advance();
+                });
+            }
+        }
+
+        void advance() {
+            if (probing) return;
+            Vod next = candidates.next();
+            if (next == null) {
+                if (searching == 0 || candidates.exhausted()) finish(null, null);
+                return;
+            }
+            probing = true;
+            run(Task.executor(), () -> SiteApi.detailContent(next.getSiteKey(), next.getId()), 3, detail -> {
+                probing = false;
+                Vod item = detail == null || detail.getList().isEmpty() ? null : detail.getVod();
+                if (candidates.accepts(next, item)) finish(next, detail);
+                else advance();
+            });
+        }
+
+        void run(ListeningExecutorService executor, Callable<Result> task, int seconds, Consumer<Result> receive) {
+            FluentFuture<Result> future = FluentFuture.from(executor.submit(task))
+                    .withTimeout(seconds, TimeUnit.SECONDS, Task.scheduler());
+            jobs.add(future);
+            Consumer<Result> deliver = value -> postToMain(() -> {
+                if (detailLookup == this) receive.accept(value);
+            });
+            future.addCallback(Task.callback(deliver::accept, failure -> deliver.accept(null)),
+                    MoreExecutors.directExecutor());
+        }
+
+        void finish(Vod candidate, Result detail) {
+            if (detailLookup != this) return;
+            cancelDetailRecovery();
+            callback.accept(candidate, detail);
+        }
+
+        void cancel() {
+            App.removeCallbacks(timeout);
+            for (Future<?> job : jobs) job.cancel(true);
+        }
+    }
+
     public void detailContent(String key, String id) {
         detailContent(key, id, false);
     }
 
     public void detailContent(String key, String id, boolean refresh) {
-        execute(TaskType.RESULT, result, () -> SiteApi.detailContent(key, id, refresh), null, null, true);
+        execute(TaskType.RESULT, result, () -> {
+            try {
+                return SiteApi.detailContent(key, id, refresh);
+            } catch (Exception e) {
+                if (VodDetailRecovery.isDns(e)) return Result.empty().markDetailDnsFailure();
+                throw e;
+            }
+        }, null, null, true);
     }
 
     public void cancelDetailContent() {
+        cancelDetailRecovery();
         Objects.requireNonNull(taskIds.get(TaskType.RESULT)).incrementAndGet();
         ListenableFuture<?> future = futures.remove(TaskType.RESULT);
         if (future != null) future.cancel(true);
@@ -794,6 +898,7 @@ public class SiteViewModel extends ViewModel {
 
     @Override
     protected void onCleared() {
+        cancelDetailRecovery();
         super.onCleared();
         // 必须先置位再关池：反过来会留下「池已终止但 cleared=false」的窗口。
         cleared = true;

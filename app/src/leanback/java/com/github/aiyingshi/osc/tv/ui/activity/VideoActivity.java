@@ -84,6 +84,7 @@ import com.github.aiyingshi.osc.tv.event.ConfigEvent;
 import com.github.aiyingshi.osc.tv.event.RefreshEvent;
 import com.github.aiyingshi.osc.tv.impl.CustomTarget;
 import com.github.aiyingshi.osc.tv.model.SiteViewModel;
+import com.github.aiyingshi.osc.tv.playback.vod.VodDetailRecovery;
 import com.github.aiyingshi.osc.tv.model.SearchProgress;
 import com.github.aiyingshi.osc.tv.player.exo.NextEpisodePreload;
 import com.github.aiyingshi.osc.tv.playback.PlaybackEventCollector;
@@ -2490,6 +2491,10 @@ private boolean runtimeHasSourceBundle;
      */
     private int applyHistoryPlayerKernel(boolean forcePrepare) {
         int kernel = mHistory == null ? PlayerSetting.getPlayer() : mHistory.getPlaybackPlayerOrDefault(kernelFlag());
+        return preparePlaybackKernel(kernel, forcePrepare);
+    }
+
+    private int preparePlaybackKernel(int kernel, boolean forcePrepare) {
         PlayerSetting.putActivePlayer(kernel);
         if (service() == null) {
             mPendingPlayerKernel = kernel;
@@ -3194,6 +3199,7 @@ private boolean runtimeHasSourceBundle;
         mViewModel.stopPlayer();
         SpiderDebug.log("video-flow", "detail start key=%s id=%s name=%s refresh=%s", getKey(), getId(), getName(), refresh);
         prefetchDirectTmdbDetail();
+        beginDetailRequest(mFastTmdbPlaybackStarted);
         mViewModel.detailContent(getKey(), getId(), refresh);
     }
 
@@ -3449,7 +3455,83 @@ private boolean runtimeHasSourceBundle;
         }
     }
 
+    private boolean awaitingDetail;
+    private boolean detailFailed;
+
+    private void beginDetailRequest(boolean preserve) {
+        mViewModel.cancelDetailRecovery();
+        App.removeCallbacks(mR4);
+        awaitingDetail = !preserve;
+        detailFailed = false;
+        if (preserve) return;
+        mVodEpisodeQueue.cancel();
+        hideError();
+        retireOwnedPlayback();
+    }
+
+    private void retireOwnedPlayback() {
+        if (service() != null && isOwner() && !player().isEmpty()) {
+            player().stop();
+            player().clear();
+        }
+    }
+
+    private boolean recoverMissingDetail(Result result) {
+        if (!awaitingDetail) return false;
+        awaitingDetail = false;
+        Vod item = result.getList().isEmpty() ? null : result.getVod();
+        if (isOriginSession() || hasIntentResumeHistory() || isIntentTmdbPlayback()
+                || mFastTmdbPlaybackStarted
+                || com.github.aiyingshi.osc.tv.web.WebHomeInlineVodStore.KEY.equals(getKey())
+                || !getPlayId().isEmpty()
+                || SiteApi.PUSH.equals(getKey()) || getId().isEmpty() || getId().startsWith("msearch:")
+                || (item != null && (item.isAction() || item.isFolder()))) return false;
+        if (VodDetailRecovery.prepareMedia(item)) return false;
+        boolean dns = result.isDetailDnsFailure() || VodDetailRecovery.isDns(result.getMsg());
+        if (!dns && result.hasMsg() && item == null) return false;
+        int message = dns ? R.string.error_detail_dns
+                : item == null ? R.string.error_detail_request : R.string.error_detail_no_episodes;
+        detailFailed = true;
+        String key = getKey();
+        String id = getId();
+        String name = getName().trim();
+        if (name.isEmpty() && item != null) name = item.getName().trim();
+        if (mFlagAdapter != null) mFlagAdapter.addAll(java.util.Collections.emptyList());
+        if (mEpisodeAdapter != null) mEpisodeAdapter.addAll(java.util.Collections.emptyList());
+        mBinding.name.setText(name);
+        mBinding.progressLayout.showContent();
+        if (!VodDetailRecovery.canSearch(PlayerSetting.isAutoChange(), getSite().isChangeable(),
+                name, getPlayId(), getMark()) || isFromCollect()) {
+            showError(getString(message));
+            return true;
+        }
+        showProgress();
+        Notify.show(R.string.play_detail_recovering);
+        mViewModel.recoverDetail(key, id, name, item == null ? "" : item.getYear(), (candidate, detail) -> {
+            if (isFinishing() || isDestroyed() || isPlaybackExiting() || isRedirect() || hasOtherBindingOwner(service())
+                    || !detailFailed || !key.equals(getKey()) || !id.equals(getId())) return;
+            if (candidate == null || !PlayerSetting.isAutoChange() || !getSite().isChangeable()) {
+                showError(getString(message));
+                return;
+            }
+            detailFailed = false;
+            getDetail(candidate, detail);
+        });
+        return true;
+    }
+
+    private boolean retryMissingDetail() {
+        if (!detailFailed) return awaitingDetail;
+        showProgress();
+        getDetail(true);
+        return true;
+    }
+
     private void getDetail(Vod item) {
+        getDetail(item, null);
+    }
+
+    private void getDetail(Vod item, Result verified) {
         mPendingExplicitEpisodeHistoryMatch = false;
         invalidateVodRequests();
         invalidateAutoDanmaku();
@@ -3458,6 +3540,8 @@ private boolean runtimeHasSourceBundle;
         onSpeedEnd();
         if (!isAutoMode()) mViewModel.stopSearch();
         saveHistory();
+        retireOwnedPlayback();
+        resetPlaybackOwnership();
         getIntent().putExtra("key", item.getSiteKey());
         getIntent().putExtra("pic", item.getPic());
         getIntent().putExtra("id", item.getId());
@@ -3479,7 +3563,12 @@ private boolean runtimeHasSourceBundle;
             player().reset();
             player().stop();
         }
-        getDetail();
+        if (verified == null) getDetail();
+        else {
+            detailStartTime = System.currentTimeMillis();
+            detailHealthRecorded = false;
+            setDetail(verified);
+        }
     }
 
     private void setDetail(Result result) {
@@ -3505,6 +3594,7 @@ private boolean runtimeHasSourceBundle;
             SpiderDebug.log("video-flow", "detail pending service key=%s id=%s", getKey(), getId());
             return;
         }
+        if (recoverMissingDetail(result)) return;
         if (result.getList().isEmpty()) setEmpty(result.hasMsg());
         else setDetail(result.getVod());
         Notify.show(result.getMsg());
@@ -4299,6 +4389,10 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedVodPlayer prepared) {
+        getPlayer(flag, episode, prepared, PlayerSetting.NONE);
+    }
+
+    private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedVodPlayer prepared, int retryKernel) {
         String playFlag = prepareVodEpisodeUi(flag, episode);
         SpiderDebug.log("video-flow", "player start key=%s flag=%s episode=%s url=%s", getKey(), playFlag, episode.getName(), episode.getUrl());
         beginPlayerContentRequest(getKey(), playFlag, episode.getUrl());
@@ -4312,8 +4406,10 @@ private boolean runtimeHasSourceBundle;
                 return;
             }
         } else {
-            if (prepared == null) mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
-            else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel(), prepared);
+            // This automatic retry belongs to the manual switch, not a new history selection.
+            int kernel = retryKernel == PlayerSetting.NONE ? applyHistoryPlayerKernel() : preparePlaybackKernel(retryKernel, false);
+            if (prepared == null) mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), kernel);
+            else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), kernel, prepared);
             mExpectedPlayerTaskId = mViewModel.getCurrentPlayerTaskId();
         }
         mBinding.widget.title.setSelected(true);
@@ -6522,6 +6618,7 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void onReplay() {
+        if (retryMissingDetail()) return;
         cancelKeySeek();
         mHistory.setPosition(C.TIME_UNSET);
         if (player().isEmpty()) onRefresh();
@@ -6533,6 +6630,11 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void onRefresh(boolean savePrevious) {
+        onRefresh(savePrevious, PlayerSetting.NONE);
+    }
+
+    private void onRefresh(boolean savePrevious, int retryKernel) {
+        if (retryMissingDetail()) return;
         if (!getPlayId().isEmpty()) {
             mPendingExplicitEpisodeHistoryMatch = false;
             showMissingEpisodeError(R.string.error_episode_not_found);
@@ -6568,7 +6670,7 @@ private boolean runtimeHasSourceBundle;
         }
         Flag flag = getFlag();
         Episode episode = getEpisode();
-        if (flag != null && episode != null) getPlayer(flag, episode, flag == targetFlag && episode == targetEpisode ? prepared : null);
+        if (flag != null && episode != null) getPlayer(flag, episode, flag == targetFlag && episode == targetEpisode ? prepared : null, retryKernel);
     }
 
     private boolean onResetToggle() {
@@ -6674,6 +6776,7 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void switchPlayerKernel(int type) {
+        if (retryMissingDetail()) return;
         ModuleDefinition module = PlayerSetting.moduleForPlayer(type);
         if (module != null && !PlayerSetting.isPlayerAvailable(type)) {
             ModulePrompt.showMissingModule(this, module);
@@ -6743,7 +6846,16 @@ private boolean runtimeHasSourceBundle;
             cancelKeySeek();
             PlayerManager danmakuManager = player();
             String beforeTrace = danmakuManager.getPlaybackTraceId();
-            player().switchPlayer(type, result, activePlaybackKey(), metadata, isUseParse(), position, speed, repeat);
+            Runnable refresh = isOriginSession() || !getPlayId().isEmpty() || mHistory == null ? null : () -> {
+                if (requestId != playerKernelSwitchRequestId || !isCurrentPlayerContentRequest(requestId, generation, key, flag, episode)
+                        || !canApplyPlayerContentRequest(requestId, generation, key, flag, episode)) return;
+                if (player() != danmakuManager || player().getPlayerType() != type || mHistory == null) return;
+                SpiderDebug.log("video-flow", "switch startup refresh type=%d position=%d", type, position);
+                mHistory.setPosition(position);
+                resetNextEpisodePreload();
+                onRefresh(false, type);
+            };
+            player().switchPlayer(type, result, activePlaybackKey(), metadata, isUseParse(), position, speed, repeat, refresh);
             rememberPlayerKernel(flag, type);
             searchAutoDanmaku(result, danmakuManager, beforeTrace);
         }
@@ -6752,6 +6864,7 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void onDecode() {
+        if (retryMissingDetail()) return;
         invalidateShortDramaQueue("decode");
         cancelKeySeek();
         mClock.setCallback(null);
@@ -10826,6 +10939,7 @@ private boolean runtimeHasSourceBundle;
 
     @Override
     protected void onDestroy() {
+        if (mViewModel != null) mViewModel.cancelDetailRecovery();
         resetNextEpisodePreload();
         mDanmakuRetired = true;
         invalidateAutoDanmaku();

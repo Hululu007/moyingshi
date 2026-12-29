@@ -336,6 +336,17 @@ public class Result implements Parcelable {
         this.url = url;
     }
 
+    private transient boolean detailDnsFailure;
+
+    public boolean isDetailDnsFailure() {
+        return detailDnsFailure;
+    }
+
+    public Result markDetailDnsFailure() {
+        detailDnsFailure = true;
+        return this;
+    }
+
     public String getMsg() {
         return TextUtils.isEmpty(msg) || getCode() != 0 ? "" : msg;
     }
