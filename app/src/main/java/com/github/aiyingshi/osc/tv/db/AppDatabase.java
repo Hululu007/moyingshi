@@ -58,8 +58,10 @@ public abstract class AppDatabase extends RoomDatabase {
     // 49 remembers the playback kernel per line instead of once per show;
     // 50 adds the Want table for the dice "want to watch" list (AI影视 only);
     // 51 adds upstream WebDAV sync metadata (Config sync identity columns and
-    // the HistoryDeletionEvent table), which upstream numbered 50.
-    public static final int VERSION = 51;
+    // the HistoryDeletionEvent table), which upstream numbered 50;
+    // 52 keeps a VOD resume snapshot on the favorite itself (upstream 51,
+    // renumbered because 51 was already taken here).
+    public static final int VERSION = 52;
     public static final String NAME = "tv";
     public static final String SYMBOL = "@@@";
     private static final int BACKUP_KEEP_COUNT = 7;
@@ -219,6 +221,7 @@ public abstract class AppDatabase extends RoomDatabase {
                 .addMigrations(Migrations.MIGRATION_48_49)
                 .addMigrations(Migrations.MIGRATION_49_50)
                 .addMigrations(Migrations.MIGRATION_50_51)
+                .addMigrations(Migrations.MIGRATION_51_52)
                 .openHelperFactory(new IntegrityRecoveringOpenHelperFactory(new FrameworkSQLiteOpenHelperFactory()))
                 .fallbackToDestructiveMigration(true)
                 .allowMainThreadQueries().build();
