@@ -5292,7 +5292,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void onSetting() {
         setTrackVisible();
-        ControlDialog.create().parent(mBinding).history(mHistory).parse(isUseParse()).player(player()).show(this);
+        ControlDialog.create().shortDrama(isShortDramaSession()).parent(mBinding).history(mHistory).parse(isUseParse()).player(player()).show(this);
     }
 
     private void onLock() {
@@ -6735,6 +6735,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         Flag flag = getFlag();
         syncSelectedEpisode(flag);
         EpisodeListDialog.create().flags(mFlagAdapter.getItems()).reverse(mHistory.isRevSort())
+                .shortDrama(isShortDramaSession())
                 .tmdbCard(shouldUseTmdbEpisodeCards(flag.getEpisodes()))
                 .fallbackStill(getEpisodeFallbackStillUrl())
                 .seasons(getEpisodeDialogSeasons(), getEpisodeDialogSeasonCounts()).show(this);
