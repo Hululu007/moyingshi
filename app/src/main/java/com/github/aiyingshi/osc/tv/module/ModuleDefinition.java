@@ -5,8 +5,9 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 七个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致，
- * Python 为 2026-12-20 追加的第七个，见 {@code docs/python-module.md}）。
+ * 八个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致，
+ * Python 为 2026-12-20 追加的第七个，见 {@code docs/python-module.md}；
+ * nextlib 为 2027-01-02 追加的第八个，见 {@code docs/nextlib-module.md}）。
  *
  * <p>体积为 mobile-arm64 下载口径（MiB，见 {@code ~/workspace/apk-size-analysis/REPORT.md}），
  * 仅用于模块管理页展示；安装校验以各模块 zip 内的 manifest.json 为准，不以这里为准。
@@ -93,8 +94,26 @@ public final class ModuleDefinition {
                     "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
                     "libpython3.so"));
 
+    /**
+     * Exo 软解（nextlib-media3ext 的 FFmpeg 原生库）：7 个 .so。
+     * 没装时 Exo 硬解基本播放不受影响，丢的是 FFmpeg 软解视频、硬解兜底
+     * （AVS2/AVS3 等平台无解码器的编码）与 FFmpeg 音频兜底（DTS/TrueHD/ALAC/AV3A 等）。
+     * 第 172 版起为第八个可选模块，基础包不再内置 nextlib 原生库。
+     */
+    public static final ModuleDefinition NEXTLIB = new ModuleDefinition(
+            "nextlib", "Exo 软解",
+            17_200_000L,
+            Arrays.asList("libavutil.so", "libswresample.so", "libswscale.so",
+                    "libavcodec.so", "libavformat.so", "libass.so", "libmedia3ext.so"),
+            // DT_NEEDED 顺序（readelf 核对，全部带 SONAME=文件名）：avcodec 需
+            // swresample+avutil，avformat 需 avcodec+avutil，media3ext 需其余全部。
+            // 必须在 FfmpegLibrary.isAvailable() 首次调用前预载完：Media3 的
+            // LibraryLoader 把加载失败缓存整个进程，先试加载失败后装好模块也不恢复。
+            Arrays.asList("libavutil.so", "libswresample.so", "libswscale.so",
+                    "libavcodec.so", "libavformat.so", "libass.so", "libmedia3ext.so"));
+
     public static final List<ModuleDefinition> ALL = Collections.unmodifiableList(
-            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, PYTHON));
+            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, PYTHON, NEXTLIB));
 
     /** 模块 id：zip 文件名与私有目录名都用它（module-&lt;id&gt;-&lt;abi&gt;-&lt;versionCode&gt;.zip）。 */
     public final String id;

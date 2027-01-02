@@ -273,7 +273,7 @@ public final class ModuleManager {
                 + definition.zipName(abi(), appVersionCode());
     }
 
-    /** 总包的下载地址（一次下全 7 个模块）。 */
+    /** 总包的下载地址（一次下全 8 个模块）。 */
     public String totalBundleUrl(String tag) {
         return "https://github.com/" + REPO + "/releases/download/" + tag + "/"
                 + ModuleDefinition.totalBundleName(abi(), appVersionCode());
@@ -305,7 +305,7 @@ public final class ModuleManager {
         callback.onFinished(results, null);
     }
 
-    /** 下载并安装总包（一次装全 7 个模块；某个分包失败不影响其他分包）。 */
+    /** 下载并安装总包（一次装全 8 个模块；某个分包失败不影响其他分包）。 */
     public void downloadAndInstallAll(ModuleProgress.CancellationToken cancel,
                                       DownloadCallback callback) {
         String tag = releaseTag();

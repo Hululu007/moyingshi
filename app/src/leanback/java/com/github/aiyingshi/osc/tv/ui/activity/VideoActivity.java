@@ -6865,6 +6865,12 @@ private boolean runtimeHasSourceBundle;
 
     private void onDecode() {
         if (retryMissingDetail()) return;
+        // Exo 切软解靠 nextlib 模块的 FFmpeg；没装先弹下载提示，不切过去空转平台软解。
+        if (player().getPlayerType() == PlayerSetting.EXO && player().isHardDecode()
+                && !PlayerSetting.isNextlibAvailable()) {
+            ModulePrompt.showMissingModule(this, ModuleDefinition.NEXTLIB);
+            return;
+        }
         invalidateShortDramaQueue("decode");
         cancelKeySeek();
         mClock.setCallback(null);

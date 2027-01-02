@@ -62,6 +62,8 @@ import com.github.aiyingshi.osc.tv.App;
 import com.github.aiyingshi.osc.tv.BuildConfig;
 import com.github.aiyingshi.osc.tv.bean.Drm;
 import com.github.aiyingshi.osc.tv.bean.Sub;
+import com.github.aiyingshi.osc.tv.module.ModuleDefinition;
+import com.github.aiyingshi.osc.tv.module.ModuleManager;
 import com.github.aiyingshi.osc.tv.api.config.HlsRuleConfig;
 import com.github.aiyingshi.osc.tv.player.PlayerHelper;
 import com.github.aiyingshi.osc.tv.player.PlaybackAutoContext;
@@ -492,6 +494,9 @@ public class ExoUtil {
                 && !com.github.aiyingshi.osc.tv.api.SiteApi.PREPARED_TRANSPORT.equals(key) && extras.getString(key) != null).collect(Collectors.toMap(key -> key, extras::getString));
     }
 
+    /** nextlib 模块预载成功后置真；失败不缓存，装好模块后下一次建渲染器重新尝试。 */
+    private static volatile boolean nextlibLoaded;
+
     /**
      * 硬解仍然让系统 MediaCodec 先接管；「解码器兜底」开启时再把 ffmpeg 作为最后一级视频回退。
      * <p>
@@ -503,6 +508,24 @@ public class ExoUtil {
      * 关闭兜底开关时仍用 OFF：那个开关的合同是「只想快速暴露硬件问题」，此时让 ffmpeg 悄悄
      * 在硬解标签下接管会同时违背开关语义与 {@code PlayerManager} 的软解切换判断。
      */
+    /**
+     * 确保 Exo 软解（nextlib/FFmpeg）原生库已从模块目录预载。
+     * 必须在任何 FFmpeg 渲染器加入渲染器表之前调用：渲染器的 supportsFormat 会调
+     * FfmpegLibrary.isAvailable()，而 Media3 的 LibraryLoader 把首次加载失败缓存
+     * 整个进程——没装模块时若先让它试加载，用户装好模块后本进程内软解仍不可用。
+     * 故没装/开关关/加载失败时直接不加 FFmpeg 渲染器，Exo 只走平台解码器。
+     */
+    private static boolean ensureNextlibLoaded() {
+        if (nextlibLoaded) return true;
+        App app = App.get();
+        if (app == null) return false;
+        ModuleManager manager = ModuleManager.getInstance(app);
+        if (!manager.isEnabled(ModuleDefinition.NEXTLIB.id)) return false;
+        if (!manager.ensureLoaded(ModuleDefinition.NEXTLIB)) return false;
+        nextlibLoaded = true;
+        return true;
+    }
+
     private static int getVideoRenderMode(int decode) {
         if (decode != PlayerEngine.HARD) return DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER;
         return PlaybackPerformanceSetting.isDecoderFallbackEnabled()
@@ -1404,6 +1427,7 @@ public class ExoUtil {
                 }
             }
             if (audioRenderMode == EXTENSION_RENDERER_MODE_OFF) return;
+            if (!ensureNextlibLoaded()) return;
             try {
                 out.add(getExtensionRendererIndex(audioRenderMode, audioPrefer, out), new CompatFfmpegAudioRenderer(context, eventHandler, eventListener, audioSink, softVideoTune));
             } catch (Throwable ignored) {
@@ -1495,6 +1519,7 @@ public class ExoUtil {
             // getVideoCodecSelector narrows the MediaCodec list in hard mode, so the two must stay
             // consistent. Audio has its own policy.
             if (videoRenderMode == EXTENSION_RENDERER_MODE_OFF) return;
+            if (!ensureNextlibLoaded()) return;
             try {
                 int index = videoRenderMode == EXTENSION_RENDERER_MODE_PREFER || videoPrefer
                         ? platformRendererIndex : out.size();

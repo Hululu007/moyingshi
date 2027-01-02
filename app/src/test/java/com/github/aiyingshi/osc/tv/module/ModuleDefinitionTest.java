@@ -13,8 +13,8 @@ import static org.junit.Assert.assertTrue;
 public class ModuleDefinitionTest {
 
     @Test
-    public void allSevenModulesDefined() {
-        assertEquals(7, ModuleDefinition.ALL.size());
+    public void allEightModulesDefined() {
+        assertEquals(8, ModuleDefinition.ALL.size());
         Set<String> ids = new HashSet<>();
         for (ModuleDefinition definition : ModuleDefinition.ALL) {
             assertTrue("duplicate id: " + definition.id, ids.add(definition.id));
@@ -42,6 +42,10 @@ public class ModuleDefinitionTest {
         assertTrue(ModuleDefinition.LUT.loadOrder.isEmpty());
         assertTrue(ModuleDefinition.PYTHON.loadOrder.size() == 9);
         assertTrue(ModuleDefinition.PYTHON.files.contains("chaquopy-assets.zip"));
+        assertTrue(ModuleDefinition.NEXTLIB.loadOrder.size() == 7);
+        // media3ext 依赖其余全部，必须最后预载。
+        assertEquals("libmedia3ext.so",
+                ModuleDefinition.NEXTLIB.loadOrder.get(ModuleDefinition.NEXTLIB.loadOrder.size() - 1));
     }
 
     @Test

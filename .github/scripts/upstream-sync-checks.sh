@@ -27,8 +27,8 @@ items="$(grep -c '<item' app/src/mobile/res/menu/menu_nav.xml || true)"
 [ "$items" = "6" ] || err "menu_nav.xml item 数=$items，应为 6"
 
 # 4. 模块 zip 数校验未被冲掉
-grep -q 'zip_count" -ne 16' .github/workflows/android-release.yml \
-  || err "workflow 内 zip_count=16 校验丢失"
+grep -q 'zip_count" -ne 18' .github/workflows/android-release.yml \
+  || err "workflow 内 zip_count=18 校验丢失"
 
 # 5. 关键保留项存在性
 grep -q 'initLocalOnly' \
@@ -42,6 +42,12 @@ grep -q 'App.post' \
 grep -q 'ModuleDefinition PYTHON' \
   app/src/main/java/com/github/aiyingshi/osc/tv/module/ModuleDefinition.java \
   || err "Python 模块定义丢失"
+grep -q 'ModuleDefinition NEXTLIB' \
+  app/src/main/java/com/github/aiyingshi/osc/tv/module/ModuleDefinition.java \
+  || err "nextlib 模块定义丢失（Exo 软解第八模块）"
+grep -q 'ensureNextlibLoaded' \
+  app/src/main/java/com/github/aiyingshi/osc/tv/player/exo/ExoUtil.java \
+  || err "ExoUtil nextlib 预载门丢失（没装时会毒化 LibraryLoader 缓存）"
 grep -q 'ensureModuleLibSoname' app/build.gradle \
   || err "模块 SONAME 打包检查丢失"
 [ -f docs/python-module.md ] || err "docs/python-module.md 丢失"

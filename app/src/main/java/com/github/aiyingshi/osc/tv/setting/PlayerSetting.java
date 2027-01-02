@@ -248,6 +248,12 @@ public class PlayerSetting {
         return isKernelEnabled(VLC) && isModuleInstalled(ModuleDefinition.VLC.id);
     }
 
+    /** Exo 软解（nextlib/FFmpeg）模块是否可用：装了且开关开着。没装时 Exo 硬解照常播。 */
+    public static boolean isNextlibAvailable() {
+        return isModuleEnabled(ModuleDefinition.NEXTLIB.id)
+                && isModuleInstalled(ModuleDefinition.NEXTLIB.id);
+    }
+
     private static boolean isModuleInstalled(String moduleId) {
         App app = App.get();
         if (app == null) return false;
